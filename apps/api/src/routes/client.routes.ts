@@ -9,6 +9,95 @@ import { UserModel } from '../models/user.model.js';
 
 export const clientRouter = Router();
 
+clientRouter.patch('/institutions/:id/assignment', requireAuth, requireRoles('admin', 'jefe', 'supervisor'), async (req, res, next) => {
+  try {
+    if (!Types.ObjectId.isValid(req.params.id)) { res.status(400).json({ message: 'Institución inválida.' }); return; }
+    const institution = await InstitutionModel.findOne({ _id: req.params.id, active: true });
+    if (!institution) { res.status(404).json({ message: 'Institución activa no encontrada.' }); return; }
+    const assignment = await getAssignedVisitadorId(req.body?.assignedUserId);
+    ensureAssignmentIsAvailable(institution.assignedUserId, assignment);
+    institution.assignedUserId = assignment;
+    await institution.save(); res.json(serializeInstitution(institution));
+  } catch (error) { next(error); }
+});
+
+clientRouter.get('/stats', requireAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const scope = req.auth!.role === 'visitador' ? { assignedUserId: new Types.ObjectId(req.auth!.sub) } : {};
+    const count = async (model: any) => ({ active: await model.countDocuments({ ...scope, active: true }), free: await model.countDocuments({ ...scope, active: true, assignedUserId: null }) });
+    const [doctors, pharmacies, institutions] = await Promise.all([count(DoctorModel), count(PharmacyModel), count(InstitutionModel)]);
+    res.json({ doctors, pharmacies, institutions });
+  } catch (error) { next(error); }
+});
+
+clientRouter.post('/:type/:id/convert', requireAuth, requireRoles('admin', 'jefe'), async (req: AuthenticatedRequest, res, next) => {
+  const models: Record<string, any> = { doctor: DoctorModel, pharmacy: PharmacyModel, institution: InstitutionModel };
+  const sourceModel = models[String(req.params.type)];
+  const targetType = String(req.body?.type);
+  const targetModel = models[targetType];
+  if (!sourceModel || !targetModel || targetType === req.params.type || !Types.ObjectId.isValid(req.params.id)) { res.status(400).json({ message: 'Cambio de tipo inválido.' }); return; }
+  const name = normalizeText(req.body.name);
+  const address = normalizeText(req.body.address);
+  const category = normalizeText(req.body.category);
+  const categories = targetType === 'doctor' ? doctorCategories : pharmacyCategories;
+  if (!name || !address || !(categories as readonly string[]).includes(category) || (targetType === 'doctor' && !normalizeText(req.body.specialty))) { res.status(400).json({ message: 'Completa nombre, dirección, categoría y especialidad si es médico.' }); return; }
+  const session = await DoctorModel.db.startSession();
+  try {
+    let result: any;
+    await session.withTransaction(async () => {
+      const source = await sourceModel.findOne({ _id: req.params.id, active: true }).session(session).lean();
+      if (!source) throw new Error('El registro ya no está activo. Actualiza el listado.');
+      const profiles = { ...(source.conversionProfiles ?? {}) };
+      const specificFields = ['collegiateNumber', 'specialtyId', 'specialty', 'subSpecialty', 'hospitalOrClinic', 'birthDate', 'clinicPhone', 'secretaryName', 'secretaryBirthDate', 'nit', 'ownerName', 'purchaseManager', 'contactName', 'phone', 'ownerBirthDate'];
+      profiles[String(req.params.type)] = Object.fromEntries(specificFields.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]));
+      const payload = { ...source, ...(profiles[targetType] ?? {}), conversionProfiles: profiles, _id: new Types.ObjectId(), active: true, deletedAt: undefined, deletedBy: undefined,
+        name, fullName: name, address, category,
+        specialty: targetType === 'doctor' ? normalizeText(req.body.specialty) : undefined,
+        hospitalOrClinic: targetType === 'doctor' ? normalizeText(req.body.hospitalOrClinic) : undefined,
+        clinicPhone: targetType === 'doctor' ? normalizeText(req.body.clinicPhone) : undefined,
+        phone: targetType !== 'doctor' ? normalizeText(req.body.phone) : undefined,
+        ownerName: targetType !== 'doctor' ? normalizeText(req.body.ownerName) : undefined,
+        purchaseManager: targetType !== 'doctor' ? normalizeText(req.body.purchaseManager) : undefined,
+        contactName: targetType !== 'doctor' ? normalizeText(req.body.purchaseManager) : undefined, mobilePhone: normalizeText(req.body.mobilePhone),
+        emailOrSocial: normalizeText(req.body.emailOrSocial),
+        schedule: { visitDays: Array.isArray(req.body.visitDays) ? req.body.visitDays.map(normalizeText).filter(Boolean) : [], visitHours: normalizeText(req.body.visitHours) },
+      };
+      const [created] = await targetModel.create([payload], { session });
+      await sourceModel.updateOne({ _id: source._id }, { $set: { active: false, deletedAt: new Date(), deletedBy: req.auth!.sub } }, { session });
+      result = targetType === 'doctor' ? serializeDoctor(created) : targetType === 'pharmacy' ? serializePharmacy(created) : serializeInstitution(created);
+    });
+    res.json(result);
+  } catch (error) { next(error); } finally { await session.endSession(); }
+});
+
+clientRouter.get('/directory', requireAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const type = String(req.query.type ?? 'doctor');
+    if (!['doctor', 'pharmacy', 'institution'].includes(type)) {
+      res.status(400).json({ message: 'Tipo de cliente inválido.' });
+      return;
+    }
+    const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
+    const limit = Math.min(100, Math.max(1, Math.floor(Number(req.query.limit) || 30)));
+    const escape = (value: unknown) => String(value ?? '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const query: Record<string, unknown> = { active: req.query.status !== 'deleted' };
+    if (req.auth!.role === 'visitador') query.assignedUserId = new Types.ObjectId(req.auth!.sub);
+    else if (req.query.free === 'true') query.assignedUserId = null;
+    const search = escape(req.query.search);
+    if (search) query.$or = [{ [type === 'doctor' ? 'fullName' : 'name']: { $regex: search, $options: 'i' } }, { address: { $regex: search, $options: 'i' } }];
+    const product = escape(req.query.product);
+    if (product) query['purchases.productName'] = { $regex: product, $options: 'i' };
+    const read = async (model: any, serialize: (item: any) => unknown) => {
+      const [items, total] = await Promise.all([
+        model.find(query).sort({ [type === 'doctor' ? 'fullName' : 'name']: 1, _id: 1 }).skip((page - 1) * limit).limit(limit).lean(),
+        model.countDocuments(query),
+      ]);
+      return { items: items.map(serialize), total, page, limit };
+    };
+    res.json(type === 'doctor' ? await read(DoctorModel, serializeDoctor) : type === 'pharmacy' ? await read(PharmacyModel, serializePharmacy) : await read(InstitutionModel, serializeInstitution));
+  } catch (error) { next(error); }
+});
+
 function normalizeText(value: unknown) {
   return typeof value === 'string' ? value.trim() : '';
 }
@@ -43,6 +132,7 @@ function canUpdateLocation(req: AuthenticatedRequest, assignedUserId?: { toStrin
 function serializeDoctor(doctor: any) {
   return {
     id: doctor._id.toString(),
+    conversionProfiles: doctor.conversionProfiles ?? {},
     type: 'doctor',
     name: doctor.fullName,
     category: doctor.category,
@@ -72,6 +162,7 @@ function serializeDoctor(doctor: any) {
 function serializePharmacy(pharmacy: any) {
   return {
     id: pharmacy._id.toString(),
+    conversionProfiles: pharmacy.conversionProfiles ?? {},
     type: 'pharmacy',
     name: pharmacy.name,
     category: pharmacy.category,
@@ -95,7 +186,13 @@ function serializePharmacy(pharmacy: any) {
 
 function serializeInstitution(institution: any) {
   return {
+    nit: institution.nit,
+    ownerName: institution.ownerName,
+    purchaseManager: institution.purchaseManager,
+    mobilePhone: institution.mobilePhone,
+    ownerBirthDate: institution.ownerBirthDate,
     id: institution._id.toString(),
+    conversionProfiles: institution.conversionProfiles ?? {},
     type: 'institution',
     name: institution.name,
     category: institution.category,
@@ -156,6 +253,40 @@ clientRouter.get('/', async (_req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+clientRouter.patch('/institutions/:id', requireAuth, requireRoles('admin', 'jefe'), async (req, res, next) => {
+  try {
+    if (!Types.ObjectId.isValid(req.params.id)) { res.status(400).json({ message: 'Institución inválida.' }); return; }
+    const institution = await InstitutionModel.findOne({ _id: req.params.id, active: true });
+    if (!institution) { res.status(404).json({ message: 'Institución activa no encontrada.' }); return; }
+    const name = normalizeText(req.body.name);
+    const address = normalizeText(req.body.address);
+    const category = normalizeText(req.body.category);
+    if (!name || !address) { res.status(400).json({ message: 'Nombre y dirección son requeridos.' }); return; }
+    institution.set({ name, address, category: category || institution.category,
+      ownerName: normalizeText(req.body.ownerName), purchaseManager: normalizeText(req.body.purchaseManager),
+      contactName: normalizeText(req.body.purchaseManager), phone: normalizeText(req.body.phone),
+      mobilePhone: normalizeText(req.body.mobilePhone), emailOrSocial: normalizeText(req.body.emailOrSocial),
+      schedule: { visitDays: Array.isArray(req.body.visitDays) ? req.body.visitDays.map(normalizeText).filter(Boolean) : [], visitHours: normalizeText(req.body.visitHours) } });
+    await institution.save(); res.json(serializeInstitution(institution));
+  } catch (error) { next(error); }
+});
+
+clientRouter.post('/institutions', requireAuth, requireRoles('admin', 'jefe'), async (req, res, next) => {
+  try {
+    const name = normalizeText(req.body?.name);
+    const address = normalizeText(req.body?.address);
+    const category = normalizeText(req.body?.category) || 'C';
+    if (!name || !address || !pharmacyCategories.includes(category as any)) { res.status(400).json({ message: 'Nombre, dirección y categoría válidos son requeridos.' }); return; }
+    const institution = await InstitutionModel.create({ name, address, category,
+      nit: normalizeText(req.body.nit), ownerName: normalizeText(req.body.ownerName),
+      purchaseManager: normalizeText(req.body.purchaseManager), contactName: normalizeText(req.body.purchaseManager),
+      phone: normalizeText(req.body.phone), mobilePhone: normalizeText(req.body.mobilePhone),
+      emailOrSocial: normalizeText(req.body.emailOrSocial), ownerBirthDate: normalizeDate(req.body.ownerBirthDate),
+      schedule: { visitDays: Array.isArray(req.body.visitDays) ? req.body.visitDays.map(normalizeText).filter(Boolean) : [], visitHours: normalizeText(req.body.visitHours) }, active: true });
+    res.status(201).json(serializeInstitution(institution));
+  } catch (error) { next(error); }
 });
 
 clientRouter.post('/doctors', requireAuth, requireRoles('admin', 'jefe'), async (req: AuthenticatedRequest, res, next) => {

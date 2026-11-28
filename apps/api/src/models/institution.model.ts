@@ -1,5 +1,5 @@
 import { Schema, model } from 'mongoose';
-import { institutionCategories } from '../constants/domain.js';
+import { institutionCategories, pharmacyCategories } from '../constants/domain.js';
 import { ContactScheduleSchema, LocationSchema } from './common.schema.js';
 
 const PurchaseSchema = new Schema({
@@ -10,7 +10,13 @@ const PurchaseSchema = new Schema({
 const InstitutionSchema = new Schema(
   {
     assignedUserId: { type: Schema.Types.ObjectId, ref: 'User', index: true },
-    category: { type: String, enum: institutionCategories, required: true, index: true },
+    conversionProfiles: { type: Schema.Types.Mixed, default: {} },
+    category: { type: String, enum: [...institutionCategories, ...pharmacyCategories], required: true, index: true },
+    nit: { type: String, trim: true },
+    ownerName: { type: String, trim: true },
+    purchaseManager: { type: String, trim: true },
+    mobilePhone: { type: String, trim: true },
+    ownerBirthDate: { type: Date },
     name: { type: String, required: true, trim: true, index: true },
     address: { type: String, required: true, trim: true },
     contactName: { type: String, trim: true },

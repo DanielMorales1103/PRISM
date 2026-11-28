@@ -10,6 +10,7 @@ const PurchaseSchema = new Schema({
 const PharmacySchema = new Schema(
   {
     assignedUserId: { type: Schema.Types.ObjectId, ref: 'User', index: true },
+    conversionProfiles: { type: Schema.Types.Mixed, default: {} },
     category: { type: String, enum: pharmacyCategories, required: true, index: true },
     name: { type: String, required: true, trim: true, index: true },
     nit: { type: String, trim: true },

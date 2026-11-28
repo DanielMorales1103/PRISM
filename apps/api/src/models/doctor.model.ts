@@ -14,6 +14,7 @@ const PurchaseSchema = new Schema({
 const DoctorSchema = new Schema(
   {
     assignedUserId: { type: Schema.Types.ObjectId, ref: 'User', index: true },
+    conversionProfiles: { type: Schema.Types.Mixed, default: {} },
     category: { type: String, enum: doctorCategories, required: true, index: true },
     fullName: { type: String, required: true, trim: true, index: true },
     collegiateNumber: { type: String, trim: true },

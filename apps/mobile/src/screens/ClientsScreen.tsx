@@ -15,9 +15,9 @@ interface ClientsScreenProps {
 }
 
 type ClientTab = 'doctors' | 'pharmacies' | 'institutions';
-type CreateType = 'doctor' | 'pharmacy';
+type CreateType = 'doctor' | 'pharmacy' | 'institution';
 type ListFilter = 'active' | 'deleted';
-type ManagedClient = Doctor | Pharmacy;
+type ManagedClient = Doctor | Pharmacy | (Institution & { ownerName?: string; purchaseManager?: string; mobilePhone?: string });
 type ClientRow = Doctor | Pharmacy | Institution;
 type ClientWithPurchases = ClientRow & { isCustomer?: boolean; purchases?: Array<{ productName: string; quantity: number }> };
 
@@ -76,6 +76,7 @@ const tabLabels: Record<ClientTab, string> = {
 const typeLabels: Record<CreateType, string> = {
   doctor: 'Medico',
   pharmacy: 'Farmacia',
+  institution: 'Institución',
 };
 
 export function ClientsScreen({ currentUser }: ClientsScreenProps) {
@@ -93,17 +94,27 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
   const [message, setMessage] = useState('');
   const [messageType, setMessageType] = useState<'success' | 'error'>('success');
   const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState({ doctors: { active: 0, free: 0 }, pharmacies: { active: 0, free: 0 }, institutions: { active: 0, free: 0 } });
   const [submitting, setSubmitting] = useState(false);
   const [pendingDeleteClient, setPendingDeleteClient] = useState<ManagedClient | null>(null);
   const [deletingClientId, setDeletingClientId] = useState<string | null>(null);
   const [createdClient, setCreatedClient] = useState<ManagedClient | null>(null);
   const [editingClient, setEditingClient] = useState<ManagedClient | null>(null);
+  const [editType, setEditType] = useState<CreateType>('doctor');
+  const [directoryPage, setDirectoryPage] = useState(1);
+  const [directoryRows, setDirectoryRows] = useState<ClientRow[]>([]);
+  const [directoryTotal, setDirectoryTotal] = useState(0);
+  const [directoryLoading, setDirectoryLoading] = useState(false);
   const [editForm, setEditForm] = useState<ClientFormState>(emptyForm);
   const [savingEdit, setSavingEdit] = useState(false);
   const [selectedAssignClientId, setSelectedAssignClientId] = useState('');
   const [selectedVisitadorId, setSelectedVisitadorId] = useState('');
   const [assigningClientId, setAssigningClientId] = useState<string | null>(null);
   const [assignmentSearch, setAssignmentSearch] = useState('');
+  const [assignmentPage, setAssignmentPage] = useState(1);
+  const [assignmentTotal, setAssignmentTotal] = useState(0);
+  const [assignmentLoading, setAssignmentLoading] = useState(false);
+  useEffect(() => setAssignmentPage(1), [assignmentSearch, tab]);
   const [assignmentMessage, setAssignmentMessage] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [assignmentMessageType, setAssignmentMessageType] = useState<'success' | 'error'>('success');
@@ -111,6 +122,50 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
   const [purchaseSearch, setPurchaseSearch] = useState('');
   const [visitadorMenuOpen, setVisitadorMenuOpen] = useState(false);
   const [clientResultsOpen, setClientResultsOpen] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    const timer = setTimeout(() => {
+      void loadToken().then(async (token) => {
+        if (!token) return;
+        const counts = await api.getClientStats(token);
+        if (live) setStats(counts);
+      }).catch(() => {});
+    }, 400);
+    return () => { live = false; clearTimeout(timer); };
+  }, [doctors, pharmacies, institutions]);
+
+  useEffect(() => {
+    if (!assignmentSearch.trim() || !canAssign) return;
+    let live = true;
+    setAssignmentLoading(true);
+    const timer = setTimeout(() => {
+      void loadToken().then(async (token) => {
+        if (!token) return;
+        const result = await api.getClientDirectory(token, { type: tab === 'doctors' ? 'doctor' : tab === 'pharmacies' ? 'pharmacy' : 'institution', page: assignmentPage, search: assignmentSearch, product: '', status: 'active', free: false });
+        if (!live) return;
+        setAssignmentTotal(result.total);
+        if (tab === 'doctors') setDoctors(result.items.filter((item): item is Doctor => item.type === 'doctor'));
+        else if (tab === 'pharmacies') setPharmacies(result.items.filter((item): item is Pharmacy => item.type === 'pharmacy'));
+        else setInstitutions(result.items.filter((item): item is Institution => item.type === 'institution'));
+      }).catch(() => { if (live) { setAssignmentTotal(0); setAssignmentMessage('No se pudo completar la búsqueda.'); setAssignmentMessageType('error'); } }).finally(() => { if (live) setAssignmentLoading(false); });
+    }, 300);
+    return () => { live = false; clearTimeout(timer); };
+  }, [assignmentSearch, assignmentPage, canAssign, tab]);
+
+  useEffect(() => { setDirectoryPage(1); }, [directorySearch, purchaseSearch, tab, listFilter, showOnlyFree]);
+  useEffect(() => {
+    let live = true;
+    setDirectoryLoading(true);
+    const timer = setTimeout(() => {
+      void loadToken().then(async (token) => {
+        if (!token) throw new Error('Sesión no disponible.');
+        const result = await api.getClientDirectory(token, { type: tab === 'doctors' ? 'doctor' : tab === 'pharmacies' ? 'pharmacy' : 'institution', page: directoryPage, search: directorySearch, product: purchaseSearch, status: listFilter, free: showOnlyFree });
+        if (live) { setDirectoryRows(result.items); setDirectoryTotal(result.total); }
+      }).catch((error) => { if (live) { setDirectoryRows([]); setDirectoryTotal(0); setMessageType('error'); setMessage(error instanceof Error ? error.message : 'No se pudo cargar el listado.'); } }).finally(() => { if (live) setDirectoryLoading(false); });
+    }, 300);
+    return () => { live = false; clearTimeout(timer); };
+  }, [directoryPage, directorySearch, purchaseSearch, tab, listFilter, showOnlyFree, doctors, pharmacies, institutions]);
 
   useEffect(() => {
     if (typeof document === 'undefined' || (!visitadorMenuOpen && !clientResultsOpen)) return;
@@ -130,15 +185,15 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
 
     async function loadClients() {
       try {
-        const [clients, loadedUsers] = await Promise.all([api.getClients(), api.getUsers()]);
+        const token = await loadToken();
+        if (!token) throw new Error('Sesión no disponible.');
+        const [counts, loadedUsers] = await Promise.all([api.getClientStats(token), api.getUsers()]);
 
         if (!mounted) {
           return;
         }
 
-        setDoctors(clients.doctors);
-        setPharmacies(clients.pharmacies);
-        setInstitutions(clients.institutions);
+        setStats(counts);
         setUsers(loadedUsers);
       } catch {
         if (!mounted) {
@@ -179,9 +234,9 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
   }, [currentRows, directorySearch, purchaseSearch, showOnlyFree]);
 
   const assignableClients = useMemo(() => {
-    const rows = tab === 'doctors' ? doctors : pharmacies;
+    const rows: ClientRow[] = tab === 'doctors' ? doctors : tab === 'pharmacies' ? pharmacies : institutions;
     return rows.filter((client) => client.active);
-  }, [doctors, pharmacies, tab]);
+  }, [doctors, pharmacies, institutions, tab]);
   const visibleAssignableClients = useMemo(() => {
     const normalizedSearch = assignmentSearch.trim().toLocaleLowerCase();
 
@@ -191,7 +246,7 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
 
     return assignableClients
       .filter((client) => !normalizedSearch || `${client.name} ${client.address}`.toLocaleLowerCase().includes(normalizedSearch))
-      .slice(0, 12);
+      .slice(0, 30);
   }, [assignableClients, assignmentSearch]);
   const selectedAssignClient = assignableClients.find((client) => client.id === selectedAssignClientId);
   const activeVisitadores = useMemo(
@@ -205,10 +260,10 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
     users.forEach((user) => nextUsersById.set(user.id, user));
     return nextUsersById;
   }, [users]);
-  const activeDoctors = scopedDoctors.filter((doctor) => doctor.active).length;
-  const activePharmacies = scopedPharmacies.filter((pharmacy) => pharmacy.active).length;
-  const freeClientCount = (tab === 'doctors' ? doctors : tab === 'pharmacies' ? pharmacies : institutions).filter((client) => client.active && !client.assignedUserId).length;
-  const activeInstitutions = scopedInstitutions.filter((institution) => institution.active).length;
+  const activeDoctors = stats.doctors.active;
+  const activePharmacies = stats.pharmacies.active;
+  const freeClientCount = stats[tab].free;
+  const activeInstitutions = stats.institutions.active;
   const canDeleteFromTab = canEdit;
 
   useEffect(() => {
@@ -233,6 +288,7 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
   };
 
   const openEdit = (client: ManagedClient) => {
+    setEditType(client.type);
     setEditForm(client.type === 'doctor' ? { ...emptyForm, name: client.name, category: client.category as ClientFormState['category'], address: client.address, specialty: client.specialty ?? '', hospitalOrClinic: client.hospitalOrClinic ?? '', clinicPhone: client.clinicPhone ?? '', mobilePhone: client.mobilePhone ?? '', emailOrSocial: client.emailOrSocial ?? '', visitDays: (client.visitDays ?? []).join(', '), visitHours: client.visitHours ?? '' } : { ...emptyForm, name: client.name, category: client.category as ClientFormState['category'], address: client.address, ownerName: client.ownerName ?? '', purchaseManager: client.purchaseManager ?? '', phone: client.phone ?? '', mobilePhone: client.mobilePhone ?? '', emailOrSocial: client.emailOrSocial ?? '', visitDays: (client.visitDays ?? []).join(', '), visitHours: client.visitHours ?? '' });
     setEditingClient(client);
   };
@@ -243,9 +299,23 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
     try {
       const token = await loadToken();
       if (!token) throw new Error('Sesion no disponible. Ingresa de nuevo.');
+      if (editType !== editingClient.type) {
+        if (editType === 'doctor' && !editForm.specialty.trim()) throw new Error('Ingresa la especialidad del médico.');
+        const updated = await api.convertClient(token, editingClient.type, editingClient.id, { ...editForm, type: editType, visitDays: getVisitDays(editForm.visitDays) });
+        setDoctors((items) => items.filter((item) => item.id !== editingClient.id));
+        setPharmacies((items) => items.filter((item) => item.id !== editingClient.id));
+        setInstitutions((items) => items.filter((item) => item.id !== editingClient.id));
+        if (updated.type === 'doctor') setDoctors((items) => [updated, ...items]);
+        else if (updated.type === 'pharmacy') setPharmacies((items) => [updated, ...items]);
+        else setInstitutions((items) => [updated, ...items]);
+        setEditingClient(null); setConfirmation('Tipo actualizado. El historial anterior conserva su tipo original.'); return;
+      }
       if (editingClient.type === 'doctor') {
         const updated = await api.updateDoctor(token, editingClient.id, { fullName: editForm.name.trim(), category: editForm.category === 'cadena' ? 'C' : editForm.category, address: editForm.address.trim(), specialty: editForm.specialty.trim(), hospitalOrClinic: editForm.hospitalOrClinic.trim(), clinicPhone: editForm.clinicPhone.trim(), mobilePhone: editForm.mobilePhone.trim(), emailOrSocial: editForm.emailOrSocial.trim(), visitDays: getVisitDays(editForm.visitDays), visitHours: editForm.visitHours.trim() });
         setDoctors((current) => current.map((client) => client.id === updated.id ? updated : client));
+      } else if (editingClient.type === 'institution') {
+        const updated = await api.updateInstitution(token, editingClient.id, { ...editForm, visitDays: getVisitDays(editForm.visitDays) });
+        setInstitutions((items) => items.map((item) => item.id === updated.id ? updated : item));
       } else {
         const updated = await api.updatePharmacy(token, editingClient.id, { name: editForm.name.trim(), category: editForm.category, address: editForm.address.trim(), ownerName: editForm.ownerName.trim(), purchaseManager: editForm.purchaseManager.trim(), phone: editForm.phone.trim(), mobilePhone: editForm.mobilePhone.trim(), emailOrSocial: editForm.emailOrSocial.trim(), visitDays: getVisitDays(editForm.visitDays), visitHours: editForm.visitHours.trim() });
         setPharmacies((current) => current.map((client) => client.id === updated.id ? updated : client));
@@ -300,7 +370,7 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
         setTab('doctors');
         setCreatedClient(doctor);
       } else {
-        const pharmacy = await api.createPharmacy(token, {
+        const pharmacy = await (createType === 'institution' ? api.createInstitution : api.createPharmacy)(token, {
           name,
           category: form.category,
           nit: form.nit.trim(),
@@ -315,9 +385,15 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
           visitHours: form.visitHours.trim(),
         });
 
-        setPharmacies((currentPharmacies) => [pharmacy, ...currentPharmacies].sort(sortByName));
-        setTab('pharmacies');
-        setCreatedClient(pharmacy);
+        if (pharmacy.type === 'institution') {
+          setInstitutions((current) => [pharmacy, ...current].sort(sortByName));
+          setTab('institutions');
+          setConfirmation('Institución creada correctamente.');
+        } else {
+          setPharmacies((current) => [pharmacy, ...current].sort(sortByName));
+          setTab('pharmacies');
+          setCreatedClient(pharmacy);
+        }
       }
 
       setForm(emptyForm);
@@ -398,6 +474,9 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
       if (selectedAssignClient.type === 'doctor') {
         const updatedDoctor = await api.assignDoctor(token, selectedAssignClient.id, clearAssignment ? undefined : selectedVisitadorId);
         setDoctors((currentDoctors) => currentDoctors.map((doctor) => (doctor.id === updatedDoctor.id ? updatedDoctor : doctor)));
+      } else if (selectedAssignClient.type === 'institution') {
+        const updated = await api.assignInstitution(token, selectedAssignClient.id, clearAssignment ? undefined : selectedVisitadorId);
+        setInstitutions((items) => items.map((item) => item.id === updated.id ? updated : item));
       } else {
         const updatedPharmacy = await api.assignPharmacy(token, selectedAssignClient.id, clearAssignment ? undefined : selectedVisitadorId);
         setPharmacies((currentPharmacies) => currentPharmacies.map((pharmacy) => (pharmacy.id === updatedPharmacy.id ? updatedPharmacy : pharmacy)));
@@ -452,7 +531,7 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
               <Text style={styles.subhead}>Selecciona el tipo de cliente y completa los datos principales.</Text>
             </View>
             <View style={styles.segment}>
-              {(['doctor', 'pharmacy'] as CreateType[]).map((type) => (
+              {(['doctor', 'pharmacy', 'institution'] as CreateType[]).map((type) => (
                 <Pressable key={type} onPress={() => setCreateType(type)} style={[styles.segmentOption, createType === type && styles.segmentActive]}>
                   <Text style={[styles.segmentText, createType === type && styles.segmentTextActive]}>{typeLabels[type]}</Text>
                 </Pressable>
@@ -462,7 +541,7 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
 
           <View style={styles.formGrid}>
             <NameCategoryField
-              nameLabel={createType === 'doctor' ? 'Nombre completo' : 'Nombre farmacia'}
+              nameLabel={createType === 'doctor' ? 'Nombre completo' : `Nombre ${typeLabels[createType].toLowerCase()}`}
               nameValue={form.name}
               namePlaceholder={createType === 'doctor' ? 'Ej. Dra. Beatriz Mencos' : 'Ej. Farmacia San Pablo'}
               onNameChange={(value) => updateForm('name', value)}
@@ -523,7 +602,7 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
             <View style={styles.assignmentBadge}>
               <UserCheck size={17} color={colors.primary} />
               <Text style={styles.assignmentBadgeText}>
-                {assignableClients.filter((client) => client.assignedUserId).length} asignados
+                {stats[tab].active - stats[tab].free} asignados
               </Text>
             </View>
           </View>
@@ -572,7 +651,7 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
                 </View>
               ) : (
                 <View style={styles.selectionList}>
-                  {assignableClients.length === 0 ? (
+                  {assignmentLoading ? <Text style={styles.emptyInlineText}>Buscando registros...</Text> : assignableClients.length === 0 ? (
                     <Text style={styles.emptyInlineText}>No hay clientes activos para asignar.</Text>
                   ) : !assignmentSearch.trim() ? (
                     <Text style={styles.emptyInlineText}>Escribe un nombre o direccion para buscar un cliente.</Text>
@@ -601,9 +680,7 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
                   )}
                 </View>
               )}
-              {clientResultsOpen && visibleAssignableClients.length === 12 && (
-                <Text style={styles.assignmentHint}>Mostrando 12 resultados. Sigue escribiendo para acotar la busqueda.</Text>
-              )}
+              {clientResultsOpen && assignmentSearch.trim() ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}><Pressable disabled={assignmentLoading || assignmentPage === 1} onPress={() => setAssignmentPage((page) => page - 1)} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Anterior</Text></Pressable><Text style={styles.assignmentHint}>{assignmentTotal} resultados · Página {assignmentPage}</Text><Pressable disabled={assignmentLoading || assignmentPage * 30 >= assignmentTotal} onPress={() => setAssignmentPage((page) => page + 1)} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Siguiente</Text></Pressable></View> : null}
             </View>
 
             <View nativeID="clients-assignment-popover" style={styles.assignmentColumn}>
@@ -679,7 +756,7 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
         <View style={styles.listHeader}>
           <View>
             <Text style={styles.cardTitle}>{tab === 'doctors' ? 'Médicos registrados' : tab === 'pharmacies' ? 'Farmacias registradas' : 'Instituciones registradas'}</Text>
-            <Text style={styles.subhead}>{loading ? 'Cargando datos...' : `${currentRows.length} ${listFilter === 'active' ? 'activos' : 'eliminados'}`}</Text>
+            <Text style={styles.subhead}>{loading || directoryLoading ? 'Cargando datos...' : `${directoryTotal} ${listFilter === 'active' ? 'activos' : 'eliminados'}`}</Text>
           </View>
           {!canEdit && <Text style={styles.readOnlyBadge}>Solo consulta</Text>}
         </View>
@@ -723,23 +800,23 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
         />
 
         <>
-            <View style={styles.tableHeader}>
+            <ScrollView horizontal><View style={{ minWidth: 1200, flex: 1 }}><View style={styles.tableHeader}>
               <Text style={[styles.tableHeadText, styles.nameColumn]}>Nombre</Text>
               <Text style={styles.tableHeadText}>Categoria</Text>
               <Text style={styles.tableHeadText}>Visitador</Text>
               <Text style={[styles.tableHeadText, styles.addressColumn]}>Direccion / centro</Text>
               <Text style={styles.tableHeadText}>Contacto</Text>
-              {canDeleteFromTab && tab !== 'institutions' && <Text style={styles.tableHeadText}>Accion</Text>}
+              {canDeleteFromTab && <Text style={styles.tableHeadText}>Accion</Text>}
             </View>
 
-            {visibleCurrentRows.length === 0 && (
+            {!directoryLoading && directoryRows.length === 0 && (
               <View style={styles.emptyState}>
                 <Text style={styles.emptyTitle}>Sin resultados</Text>
                 <Text style={styles.emptyText}>{showOnlyFree && !directorySearch.trim() ? 'No hay clientes libres en este momento.' : 'No encontramos coincidencias para esta búsqueda.'}</Text>
               </View>
             )}
 
-              {visibleCurrentRows.map((client) => (
+              {!directoryLoading && directoryRows.map((client) => (
               <View key={client.id} style={[styles.clientRow, !client.active && styles.clientRowInactive]}>
                 <View style={[styles.nameColumn, styles.clientMain]}>
                   <View style={styles.rowIcon}>
@@ -755,6 +832,7 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
                 <Text style={styles.tableCell} numberOfLines={2}>{getAssignedName(client.assignedUserId, usersById)}</Text>
                 <Text style={[styles.tableCell, styles.addressColumn]} numberOfLines={2}>{getClientAddress(client)}</Text>
                 <Text style={styles.tableCell} numberOfLines={2}>{getClientContact(client)}</Text>
+                {canDeleteFromTab && client.type === 'institution' ? <Pressable disabled={!client.active} onPress={() => openEdit(client)} style={styles.editButton}><Pencil size={16} color={colors.primary} /><Text style={styles.editButtonText}>Editar</Text></Pressable> : null}
                 {canDeleteFromTab && client.type !== 'institution' && (
                   <View style={styles.rowActions}>
                     <Pressable accessibilityLabel={`Editar ${client.name}`} disabled={!client.active} onPress={() => openEdit(client)} style={({ pressed }) => [styles.editButton, pressed && styles.deleteButtonPressed, !client.active && styles.deleteButtonDisabled]}><Pencil size={16} color={colors.primary} /><Text style={styles.editButtonText}>Editar</Text></Pressable>
@@ -769,7 +847,9 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
                   </View>
                 )}
               </View>
-            ))}
+            ))}</View></ScrollView>
+            <Text style={styles.subhead}>{directoryLoading ? 'Cargando registros...' : `${directoryTotal} resultados · Página ${directoryPage} de ${Math.max(1, Math.ceil(directoryTotal / 30))}`}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}><Pressable disabled={directoryLoading || directoryPage === 1} onPress={() => setDirectoryPage((page) => page - 1)} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Anterior</Text></Pressable><Pressable disabled={directoryLoading || directoryPage * 30 >= directoryTotal} onPress={() => setDirectoryPage((page) => page + 1)} style={styles.secondaryButton}><Text style={styles.secondaryButtonText}>Siguiente</Text></Pressable></View>
         </>
       </View>
 
@@ -798,12 +878,14 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
       <Modal transparent visible={editingClient !== null} animationType="fade" onRequestClose={() => !savingEdit && setEditingClient(null)}>
         <View style={styles.modalOverlay}>
           <View style={[styles.modalCard, styles.editModalCard]}>
-            <Text style={styles.modalTitle}>Editar {editingClient?.type === 'doctor' ? 'médico' : 'farmacia'}</Text>
-            <ScrollView contentContainerStyle={styles.editForm} showsVerticalScrollIndicator={false}>
-              <Field label={editingClient?.type === 'doctor' ? 'Nombre completo' : 'Nombre farmacia'} value={editForm.name} placeholder="Nombre" onChangeText={(value) => setEditForm((current) => ({ ...current, name: value }))} wide />
-              <CategorySelector type={editingClient?.type === 'doctor' ? 'doctor' : 'pharmacy'} value={editForm.category} onChange={(value) => setEditForm((current) => ({ ...current, category: value }))} />
+            <Text style={styles.modalTitle}>Editar registro</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>{(['doctor', 'pharmacy', 'institution'] as CreateType[]).map((type) => <Pressable key={type} disabled={savingEdit} onPress={() => { setEditType(type); setEditForm((form) => ({ ...form, ...((editingClient as ManagedClient & { conversionProfiles?: Partial<Record<CreateType, Partial<ClientFormState>>> })?.conversionProfiles?.[type] ?? {}), category: !['A', 'B', 'C', ...(type === 'doctor' ? [] : ['cadena'])].includes(form.category) ? 'C' : form.category })); }} style={[styles.segmentOption, editType === type && styles.segmentActive]}><Text style={styles.segmentText}>{typeLabels[type]}</Text></Pressable>)}</View>
+            {editType !== editingClient?.type ? <Text style={styles.modalCopy}>Las visitas y facturas anteriores conservarán su tipo original. Completa los datos del nuevo tipo.</Text> : null}
+            <ScrollView contentContainerStyle={styles.editForm} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              <Field label={editType === 'doctor' ? 'Nombre completo' : `Nombre ${typeLabels[editType].toLowerCase()}`} value={editForm.name} placeholder="Nombre" onChangeText={(value) => setEditForm((current) => ({ ...current, name: value }))} wide />
+              <CategorySelector type={editType} value={editForm.category} onChange={(value) => setEditForm((current) => ({ ...current, category: value }))} />
               <Field label="Dirección" value={editForm.address} placeholder="Dirección" onChangeText={(value) => setEditForm((current) => ({ ...current, address: value }))} wide />
-              {editingClient?.type === 'doctor' ? <><Field label="Especialidad" value={editForm.specialty} placeholder="Especialidad" onChangeText={(value) => setEditForm((current) => ({ ...current, specialty: value }))} /><Field label="Centro / clínica" value={editForm.hospitalOrClinic} placeholder="Centro de atención" onChangeText={(value) => setEditForm((current) => ({ ...current, hospitalOrClinic: value }))} /><Field label="Teléfono clínica" value={editForm.clinicPhone} placeholder="Teléfono" onChangeText={(value) => setEditForm((current) => ({ ...current, clinicPhone: value }))} /><Field label="Celular" value={editForm.mobilePhone} placeholder="Celular" onChangeText={(value) => setEditForm((current) => ({ ...current, mobilePhone: value }))} /></> : <><Field label="Propietario" value={editForm.ownerName} placeholder="Propietario" onChangeText={(value) => setEditForm((current) => ({ ...current, ownerName: value }))} /><Field label="Encargado de compras" value={editForm.purchaseManager} placeholder="Encargado" onChangeText={(value) => setEditForm((current) => ({ ...current, purchaseManager: value }))} /><Field label="Teléfono" value={editForm.phone} placeholder="Teléfono" onChangeText={(value) => setEditForm((current) => ({ ...current, phone: value }))} /><Field label="Celular" value={editForm.mobilePhone} placeholder="Celular" onChangeText={(value) => setEditForm((current) => ({ ...current, mobilePhone: value }))} /></>}
+              {editType === 'doctor' ? <><Field label="Especialidad" value={editForm.specialty} placeholder="Especialidad" onChangeText={(value) => setEditForm((current) => ({ ...current, specialty: value }))} /><Field label="Centro / clínica" value={editForm.hospitalOrClinic} placeholder="Centro de atención" onChangeText={(value) => setEditForm((current) => ({ ...current, hospitalOrClinic: value }))} /><Field label="Teléfono clínica" value={editForm.clinicPhone} placeholder="Teléfono" onChangeText={(value) => setEditForm((current) => ({ ...current, clinicPhone: value }))} /><Field label="Celular" value={editForm.mobilePhone} placeholder="Celular" onChangeText={(value) => setEditForm((current) => ({ ...current, mobilePhone: value }))} /></> : <><Field label="Propietario" value={editForm.ownerName} placeholder="Propietario" onChangeText={(value) => setEditForm((current) => ({ ...current, ownerName: value }))} /><Field label="Encargado de compras" value={editForm.purchaseManager} placeholder="Encargado" onChangeText={(value) => setEditForm((current) => ({ ...current, purchaseManager: value }))} /><Field label="Teléfono" value={editForm.phone} placeholder="Teléfono" onChangeText={(value) => setEditForm((current) => ({ ...current, phone: value }))} /><Field label="Celular" value={editForm.mobilePhone} placeholder="Celular" onChangeText={(value) => setEditForm((current) => ({ ...current, mobilePhone: value }))} /></>}
               <Field label="Correo / red social" value={editForm.emailOrSocial} placeholder="Opcional" onChangeText={(value) => setEditForm((current) => ({ ...current, emailOrSocial: value }))} />
               <Field label="Días de visita" value={editForm.visitDays} placeholder="Lunes, miércoles" onChangeText={(value) => setEditForm((current) => ({ ...current, visitDays: value }))} />
               <Field label="Horario" value={editForm.visitHours} placeholder="Ej. 09:00 - 12:00" onChangeText={(value) => setEditForm((current) => ({ ...current, visitHours: value }))} />

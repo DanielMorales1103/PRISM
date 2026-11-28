@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions
 import { ArrowLeft, Building2, ChevronRight, Cross, LocateFixed, MapPin, Navigation, User } from 'lucide-react-native';
 import { SessionUser, VisitDoctorSnapshot } from '../app/types';
 import { api } from '../services/api';
+import { LocationMapPreview } from '../components/LocationMapPreview';
 import { colors, radius, shadows, spacing } from '../theme/theme';
 
 interface NewVisitScreenProps {
@@ -14,6 +15,7 @@ interface NewVisitScreenProps {
 }
 
 interface DoctorOption {
+  location?: { latitude: number; longitude: number };
   id?: string;
   name: string;
   specialty: string;
@@ -50,6 +52,7 @@ const fallbackDoctors: DoctorOption[] = [
 
 function toDoctorOption(doctor: Doctor): DoctorOption {
   return {
+    location: doctor.location,
     id: doctor.id,
     name: doctor.name,
     specialty: doctor.specialty || 'Medicina General',
@@ -66,7 +69,7 @@ export function NewVisitScreen({ currentUser, onBack, onContinue, offline = fals
   const [manualClinic, setManualClinic] = useState('');
   const [manualAddress, setManualAddress] = useState('');
   const { width, height } = useWindowDimensions();
-  const wide = width >= 900 && width > height;
+  const wide = width >= 1400 && width > height;
 
   useEffect(() => {
     if (offline) return;
@@ -233,26 +236,17 @@ export function NewVisitScreen({ currentUser, onBack, onContinue, offline = fals
         </ScrollView>
 
         {!offline && <View style={styles.mapPanel}>
-          <View style={styles.searchRow}>
-            <View style={styles.searchBox}>
-              <Text style={styles.searchText}>Buscar ubicacion...</Text>
-            </View>
-            <View style={styles.locateButton}>
-              <Navigation size={28} color={colors.primary} />
-            </View>
-          </View>
-
-          <View style={styles.mapPin}>
+          {selectedDoctor?.location ? <View style={{ flex: 1, minHeight: 240, width: '100%' }}><LocationMapPreview latitude={selectedDoctor.location.latitude} longitude={selectedDoctor.location.longitude} /></View> : <View style={styles.mapPin}>
             <MapPin size={28} color={colors.onPrimary} />
-          </View>
+          </View>}
 
           <View style={styles.locationCard}>
             <View style={styles.locationIcon}>
               <Navigation size={25} color={colors.primary} />
             </View>
-            <View>
-              <Text style={styles.locationTitle}>Ubicacion Actual</Text>
-              <Text style={styles.locationText}>Zona 10, Ciudad de Guatemala</Text>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.locationTitle}>Ubicación del médico</Text>
+              <Text style={styles.locationText}>{selectedDoctor?.address || 'Selecciona un médico para consultar su dirección'}</Text>
             </View>
             <LocateFixed size={22} color="transparent" />
           </View>
@@ -340,7 +334,7 @@ const styles = StyleSheet.create({
     maxWidth: 840,
   },
   offlineFormPanel: { borderRightWidth: 0 },
-  offlineFormPanelContent: { alignItems: 'center', paddingBottom: spacing.xl },
+  offlineFormPanelContent: { alignItems: 'center', paddingTop: spacing.xxl, paddingBottom: 80, gap: spacing.xxl },
   offlineFormContent: { width: '100%', maxWidth: 1000 },
   sectionTitle: {
     color: '#050505',
@@ -367,7 +361,7 @@ const styles = StyleSheet.create({
   },
   rowFieldGroup: {
     flex: 1,
-    minWidth: 260,
+    minWidth: 0,
   },
   autocompleteWrap: {
     position: 'relative',
@@ -396,6 +390,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   selectText: {
+    flexShrink: 1,
     color: '#050505',
     fontSize: 16,
     fontWeight: '800',
