@@ -2,6 +2,11 @@ import { Schema, model } from 'mongoose';
 import { pharmacyCategories } from '../constants/domain.js';
 import { ContactScheduleSchema, LocationSchema } from './common.schema.js';
 
+const PurchaseSchema = new Schema({
+  productId: { type: Schema.Types.ObjectId, ref: 'Product' }, productName: { type: String, required: true, trim: true },
+  line: { type: String, trim: true }, quantity: { type: Number, required: true, min: 1 }, purchasedAt: { type: Date, required: true }, visitId: { type: Schema.Types.ObjectId, ref: 'PresentationVisit' },
+}, { _id: false });
+
 const PharmacySchema = new Schema(
   {
     assignedUserId: { type: Schema.Types.ObjectId, ref: 'User', index: true },
@@ -17,6 +22,8 @@ const PharmacySchema = new Schema(
     ownerBirthDate: { type: Date },
     schedule: { type: ContactScheduleSchema },
     location: { type: LocationSchema },
+    isCustomer: { type: Boolean, default: false, index: true },
+    purchases: { type: [PurchaseSchema], default: [] },
     active: { type: Boolean, default: true, index: true },
     deletedAt: { type: Date },
     deletedBy: { type: Schema.Types.ObjectId, ref: 'User' },

@@ -133,7 +133,14 @@ invoiceRouter.post('/', requireAuth, requireRoles('admin', 'jefe', 'facturacion'
       typeof invoiceDateText !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(invoiceDateText) || Number.isNaN(invoiceDate.getTime()) || invoiceDate.toISOString().slice(0, 10) !== invoiceDateText) {
       res.status(400).json({ message: 'Completa los datos validos de la factura.' }); return;
     }
-    if (!Array.isArray(items) || !items.length || items.some((item) => !Types.ObjectId.isValid(item?.productId) || !Number.isSafeInteger(item?.quantity) || item.quantity < 1) || new Set(items.map((item) => item.productId.toLowerCase())).size !== items.length) {
+    if (!Array.isArray(items) || !items.length || items.some((item) => {
+      const hasMonth = item?.expirationMonth !== undefined && item?.expirationMonth !== null && item?.expirationMonth !== '';
+      const hasYear = item?.expirationYear !== undefined && item?.expirationYear !== null && item?.expirationYear !== '';
+      return !Types.ObjectId.isValid(item?.productId) || !Number.isSafeInteger(item?.quantity) || item.quantity < 1 ||
+        (item?.unitPrice !== undefined && (!Number.isFinite(Number(item.unitPrice)) || Number(item.unitPrice) <= 0)) ||
+        (hasMonth !== hasYear) || (hasMonth && (!Number.isInteger(Number(item.expirationMonth)) || Number(item.expirationMonth) < 1 || Number(item.expirationMonth) > 12 || !Number.isInteger(Number(item.expirationYear)) || Number(item.expirationYear) < 2000 || Number(item.expirationYear) > 2200)) ||
+        (item?.lot !== undefined && String(item.lot).trim().length > 80);
+    }) || new Set(items.map((item) => item.productId.toLowerCase())).size !== items.length) {
       res.status(400).json({ message: 'Registra productos y unidades vendidas válidos en la factura.' }); return;
     }
     const [user, cycle, collectionCycle, products] = await Promise.all([
@@ -148,7 +155,8 @@ invoiceRouter.post('/', requireAuth, requireRoles('admin', 'jefe', 'facturacion'
     if (productById.size !== items.length) { res.status(400).json({ message: 'Todos los productos facturados deben estar activos en el catálogo.' }); return; }
     const invoiceItems = items.map((item) => {
       const product = productById.get(item.productId.toLowerCase())!;
-      return { productId: item.productId, productName: product.name, quantity: item.quantity, unitPrice: product.unitPrice ?? 100 };
+      const unitPrice = item.unitPrice === undefined || item.unitPrice === null || item.unitPrice === '' ? product.unitPrice ?? 100 : Number(item.unitPrice);
+      return { productId: item.productId, productName: product.name, quantity: item.quantity, unitPrice, lot: String(item.lot ?? '').trim() || undefined, expirationMonth: item.expirationMonth === undefined || item.expirationMonth === '' ? undefined : Number(item.expirationMonth), expirationYear: item.expirationYear === undefined || item.expirationYear === '' ? undefined : Number(item.expirationYear) };
     });
     if (invoiceItems.some((item) => !Number.isFinite(item.unitPrice) || item.unitPrice <= 0)) {
       res.status(400).json({ message: 'Todos los productos deben tener un precio unitario válido.' }); return;
@@ -283,6 +291,15 @@ invoiceRouter.post('/:id/returns/:returnId/review', requireAuth, requireRoles('a
       return;
     }
     const date = req.body?.appliedAt;
+    const creditNoteNumber = String(req.body?.creditNoteNumber ?? '').trim();
+    if (!creditNoteNumber) {
+      res.status(400).json({ message: 'Ingresa el número oficial de la nota de crédito emitida por SAT.' });
+      return;
+    }
+    if (invoice.creditNotes.some((credit) => credit.number === creditNoteNumber)) {
+      res.status(409).json({ message: 'Ya existe una nota de crédito con ese número en esta factura.' });
+      return;
+    }
     const appliedAt = new Date(typeof date === 'string' ? date : '');
     if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(appliedAt.getTime()) || appliedAt.toISOString().slice(0, 10) !== date) {
       res.status(400).json({ message: 'Ingresa una fecha válida para la nota de devolución.' });
@@ -300,13 +317,7 @@ invoiceRouter.post('/:id/returns/:returnId/review', requireAuth, requireRoles('a
       res.status(400).json({ message: 'La nota de devolución no puede superar el saldo pendiente.' });
       return;
     }
-    let sequence = invoice.creditNotes.length + 1;
-    let number = `NC-${invoice.number}-${String(sequence).padStart(2, '0')}`;
-    while (invoice.creditNotes.some((credit) => credit.number === number)) {
-      sequence += 1;
-      number = `NC-${invoice.number}-${String(sequence).padStart(2, '0')}`;
-    }
-    invoice.creditNotes.push({ number, amount, appliedAt, returnId: entry._id, registeredBy: entry.reviewedBy });
+    invoice.creditNotes.push({ number: creditNoteNumber, amount, appliedAt, returnId: entry._id, registeredBy: entry.reviewedBy });
     await invoice.save();
     await NotificationModel.updateMany({ kind: 'return', sourceId: entry._id.toString(), readAt: { $exists: false } }, { $set: { readAt: new Date() } });
     res.status(201).json(serializeInvoice(invoice));

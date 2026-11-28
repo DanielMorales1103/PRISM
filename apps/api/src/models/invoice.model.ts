@@ -34,7 +34,10 @@ const InvoiceItemSchema = new Schema({
   productId: { type: Schema.Types.ObjectId, ref: 'Product', required: true },
   productName: { type: String, required: true },
   quantity: { type: Number, required: true, min: 1 },
-  unitPrice: { type: Number, min: 0.01 },
+  unitPrice: { type: Number, required: true, min: 0.01 },
+  lot: { type: String, trim: true },
+  expirationMonth: { type: Number, min: 1, max: 12 },
+  expirationYear: { type: Number, min: 2000, max: 2200 },
 }, { _id: false });
 
 const ReturnRequestSchema = new Schema({

@@ -24,7 +24,7 @@ function checkUnauthorized(response: Response, token?: string) {
 
 export interface AppNotification {
   id: string;
-  kind: 'return' | 'training' | 'exam';
+  kind: 'return' | 'training' | 'exam' | 'marketing';
   title: string;
   body: string;
   createdAt: string;
@@ -154,7 +154,7 @@ export interface InvoiceItem {
   id: string; number: string; userId: string; cycleId: string; collectionCycleId: string;
   clientType: 'doctor' | 'pharmacy' | 'institution'; clientId: string; clientName: string;
   invoiceDate: string; originalAmount: number; paidAmount: number; creditedAmount: number; balance: number;
-  items: Array<{ productId: string; productName: string; quantity: number; unitPrice?: number }>;
+  items: Array<{ productId: string; productName: string; quantity: number; unitPrice?: number; lot?: string; expirationMonth?: number; expirationYear?: number }>;
   status: 'paid' | 'partial' | 'pending';
   payments: Array<{ id: string; amount: number; paidAt: string; reference?: string }>;
   creditNotes: Array<{ id: string; number: string; amount: number; appliedAt: string; returnId?: string }>;
@@ -312,6 +312,8 @@ export interface ExamAttemptResult {
 export interface SavePresentationVisitPayload {
   offlineSync?: boolean;
   planId?: string;
+  clientType?: 'doctor' | 'pharmacy' | 'institution';
+  clientId?: string;
   doctorId?: string;
   doctorName?: string;
   doctorSpecialty?: string;
@@ -531,7 +533,7 @@ export const api = {
     if (filters.cycleId) query.set('cycleId', filters.cycleId);
     return getAuthorizedJson<InvoiceItem[]>(`/api/invoices${query.size ? `?${query.toString()}` : ''}`, token);
   },
-  createInvoice: (token: string, payload: { number: string; userId: string; cycleId: string; collectionCycleId: string; clientType: 'doctor' | 'pharmacy' | 'institution'; clientId: string; clientName: string; invoiceDate: string; items: Array<{ productId: string; quantity: number }> }) => postJson<InvoiceItem>('/api/invoices', payload, token),
+  createInvoice: (token: string, payload: { number: string; userId: string; cycleId: string; collectionCycleId: string; clientType: 'doctor' | 'pharmacy' | 'institution'; clientId: string; clientName: string; invoiceDate: string; items: Array<{ productId: string; quantity: number; unitPrice?: number; lot?: string; expirationMonth?: number; expirationYear?: number }> }) => postJson<InvoiceItem>('/api/invoices', payload, token),
   getReturnReport: (token: string, filters: { userId?: string; cycleId?: string } = {}) => {
     const query = new URLSearchParams();
     if (filters.userId) query.set('userId', filters.userId);
@@ -541,7 +543,7 @@ export const api = {
   addInvoicePayment: (token: string, invoiceId: string, payload: { amount: number; paidAt: string; reference?: string }) => postJson<InvoiceItem>(`/api/invoices/${invoiceId}/payments`, payload, token),
   submitInvoiceReturn: (token: string, invoiceId: string, payload: { items: Array<{ productId: string; returnedQuantity: number; reason?: string }> }) =>
     postJson<InvoiceItem>(`/api/invoices/${invoiceId}/returns`, payload, token),
-  reviewInvoiceReturn: (token: string, invoiceId: string, returnId: string, payload: { decision: 'rejected' } | { decision: 'approved'; appliedAt: string }) =>
+  reviewInvoiceReturn: (token: string, invoiceId: string, returnId: string, payload: { decision: 'rejected' } | { decision: 'approved'; appliedAt: string; creditNoteNumber: string }) =>
     postJson<InvoiceItem>(`/api/invoices/${invoiceId}/returns/${returnId}/review`, payload, token),
   savePresentationVisit: (token: string, payload: SavePresentationVisitPayload) =>
     postJson<{ ok: boolean; id: string; visitId?: string; completedAt: string }>('/api/presentation-visits', payload, token),

@@ -6,6 +6,9 @@ import { VisitModel } from '../models/visit.model.js';
 import { CycleModel } from '../models/cycle.model.js';
 import { VisitPlanModel } from '../models/visit-plan.model.js';
 import { SampleInventoryModel } from '../models/sample-inventory.model.js';
+import { DoctorModel } from '../models/doctor.model.js';
+import { PharmacyModel } from '../models/pharmacy.model.js';
+import { InstitutionModel } from '../models/institution.model.js';
 
 export const presentationVisitRouter = Router();
 
@@ -34,6 +37,8 @@ presentationVisitRouter.post('/', requireAuth, async (req: AuthenticatedRequest,
 
   const completedAt = new Date();
   const doctorId = toObjectId(body.doctorId);
+  const clientType = body.clientType === 'pharmacy' || body.clientType === 'institution' ? body.clientType : 'doctor';
+  const clientId = toObjectId(body.clientId) ?? doctorId;
   const planId = toObjectId(body.planId);
   const userId = new Types.ObjectId(req.auth.sub);
 
@@ -149,6 +154,20 @@ presentationVisitRouter.post('/', requireAuth, async (req: AuthenticatedRequest,
       syncedAt: completedAt,
     })
     : null;
+
+  const purchaseItems = body.visitStatus === 'purchase_made' && Array.isArray(body.requestedProducts)
+    ? body.requestedProducts
+      .map((product) => product as Record<string, unknown>)
+      .map((product) => ({ productId: toObjectId(product.productId), productName: typeof product.productName === 'string' ? product.productName.trim() : '', line: typeof product.line === 'string' ? product.line.trim() : '', quantity: Number(product.quantity) || 0, purchasedAt: completedAt, visitId: visit._id }))
+      .filter((product) => product.productName && product.quantity > 0)
+    : [];
+
+  if (clientId && purchaseItems.length) {
+    const update = { $set: { isCustomer: true }, $push: { purchases: { $each: purchaseItems } } };
+    if (clientType === 'pharmacy') await PharmacyModel.updateOne({ _id: clientId }, update);
+    else if (clientType === 'institution') await InstitutionModel.updateOne({ _id: clientId }, update);
+    else await DoctorModel.updateOne({ _id: clientId }, update);
+  }
 
   if (planId && registeredVisit) {
     await VisitPlanModel.updateOne({ _id: planId }, { $set: { status: 'completed' } });

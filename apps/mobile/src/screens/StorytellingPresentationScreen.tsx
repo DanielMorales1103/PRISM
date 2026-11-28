@@ -1,6 +1,6 @@
 import type { Product } from '@prism/shared';
 import { useState } from 'react';
-import { ImageBackground, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ImageBackground, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { ArrowLeft, ArrowRight, X } from 'lucide-react-native';
 import { colors, shadows, spacing } from '../theme/theme';
 
@@ -43,6 +43,8 @@ const slides = [
 
 export function StorytellingPresentationScreen({ product, onClose, onFinish }: StorytellingPresentationScreenProps) {
   const [slide, setSlide] = useState(0);
+  const { width, height } = useWindowDimensions();
+  const compact = width < 900 || height > width;
   const currentSlide = slides[slide];
   const next = slide === slides.length - 1 ? onFinish : () => setSlide((current) => Math.min(current + 1, slides.length - 1));
 
@@ -53,7 +55,7 @@ export function StorytellingPresentationScreen({ product, onClose, onFinish }: S
         <X size={28} color="#050505" />
       </Pressable>
 
-      <View style={styles.productPill}>
+      <View style={[styles.productPill, compact && styles.productPillCompact]}>
         <View style={styles.dot} />
         <Text style={styles.pillText}>PRESENTACION DE PRODUCTO</Text>
         <Text style={styles.pillDivider}>|</Text>
@@ -65,14 +67,14 @@ export function StorytellingPresentationScreen({ product, onClose, onFinish }: S
         <Text style={styles.chapterLabel}>CAPITULO</Text>
       </View>
 
-      <View style={styles.content}>
+      <View style={[styles.content, compact && styles.contentCompact]}>
         <Text style={styles.episode}>{currentSlide.episode}</Text>
-        <Text style={styles.title}>{currentSlide.title}</Text>
+        <Text style={[styles.title, compact && styles.titleCompact]}>{currentSlide.title}</Text>
         <Text style={styles.quote}>{currentSlide.quote}</Text>
         <Text style={styles.text}>{currentSlide.text}</Text>
       </View>
 
-      <View style={styles.controls}>
+      <View style={[styles.controls, compact && styles.controlsCompact]}>
         <Pressable
           onPress={() => setSlide((current) => Math.max(current - 1, 0))}
           disabled={slide === 0}
@@ -85,7 +87,7 @@ export function StorytellingPresentationScreen({ product, onClose, onFinish }: S
             <View key={item.episode} style={[styles.indicatorDot, slide === index && styles.indicatorDotActive]} />
           ))}
         </View>
-        <Pressable onPress={next} style={({ pressed }) => [styles.continueButton, pressed && styles.pressed]}>
+        <Pressable onPress={next} style={({ pressed }) => [styles.continueButton, compact && styles.continueButtonCompact, pressed && styles.pressed]}>
           <Text style={styles.continueText}>{slide === slides.length - 1 ? 'CERRAR VISITA' : 'CONTINUAR'}</Text>
           <View style={styles.arrowBox}>
             <ArrowRight size={22} color={colors.onPrimary} />
@@ -137,6 +139,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     ...shadows.card,
   },
+  productPillCompact: { left: 72, right: spacing.sm, maxWidth: 'auto', paddingHorizontal: spacing.md, gap: spacing.sm },
   dot: {
     width: 10,
     height: 10,
@@ -144,6 +147,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   pillText: {
+    flexShrink: 1,
     color: '#050505',
     fontSize: 14,
     fontWeight: '900',
@@ -154,6 +158,7 @@ const styles = StyleSheet.create({
     fontSize: 20,
   },
   pillProduct: {
+    flexShrink: 1,
     color: colors.primary,
     fontSize: 13,
     fontWeight: '900',
@@ -186,6 +191,7 @@ const styles = StyleSheet.create({
     paddingRight: spacing.xl,
     paddingBottom: 80,
   },
+  contentCompact: { paddingLeft: spacing.xl, paddingRight: spacing.xl, paddingTop: 120, paddingBottom: 120 },
   episode: {
     color: colors.primary,
     fontSize: 14,
@@ -200,6 +206,7 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
     lineHeight: 92,
   },
+  titleCompact: { fontSize: 44, lineHeight: 52 },
   quote: {
     color: colors.surface,
     fontSize: 28,
@@ -225,6 +232,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.lg,
   },
+  controlsCompact: { left: spacing.sm, right: spacing.sm, bottom: spacing.sm, gap: spacing.sm },
   roundButton: {
     width: 68,
     height: 68,
@@ -269,7 +277,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     ...shadows.card,
   },
+  continueButtonCompact: { minHeight: 58, borderRadius: 16, paddingHorizontal: spacing.md, gap: spacing.sm, flexShrink: 1 },
   continueText: {
+    flexShrink: 1,
     color: colors.onPrimary,
     fontSize: 18,
     fontWeight: '900',

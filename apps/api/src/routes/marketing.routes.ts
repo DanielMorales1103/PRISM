@@ -4,6 +4,7 @@ import { env } from '../config/env.js';
 import { AuthenticatedRequest, requireAuth, requireRoles } from '../middleware/auth.middleware.js';
 import { MarketingAssetModel } from '../models/marketing-asset.model.js';
 import { ProductModel } from '../models/product.model.js';
+import { notifyRoles } from '../services/notifications.js';
 
 export const marketingRouter = Router();
 
@@ -223,6 +224,15 @@ marketingRouter.post('/:productId/assets', requireAuth, requireRoles('jefe', 'ad
       active: true,
       uploadedBy: req.auth!.sub,
     });
+    const productDetails = await ProductModel.findById(req.params.productId).select('name').lean();
+    const assetLabel = type === 'cover' ? 'nueva portada' : 'nueva presentación';
+    await notifyRoles(
+      ['visitador'],
+      'marketing',
+      asset._id.toString(),
+      'Material nuevo para la tablet',
+      `${assetLabel.charAt(0).toUpperCase()}${assetLabel.slice(1)} disponible para ${productDetails?.name ?? 'un producto'}. Actualiza la tablet desde Inicio.`,
+    ).catch((error) => console.warn('Could not queue marketing notifications.', error));
     res.status(201).json(serializeAsset(asset));
   } catch (error) {
     if (error instanceof Error) {

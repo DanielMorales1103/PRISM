@@ -318,6 +318,8 @@ export function AppShell() {
 
       const savedVisit = await api.savePresentationVisit(token, {
         planId: visitDraft.planId,
+        clientType: 'doctor',
+        clientId: visitDraft.doctor?.id,
         doctorId: visitDraft.doctor?.id,
         doctorName: visitDraft.doctor?.name,
         doctorSpecialty: visitDraft.doctor?.specialty,

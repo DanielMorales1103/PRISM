@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import { NotificationModel, PushDeviceModel } from '../models/notification.model.js';
 import { UserModel } from '../models/user.model.js';
 
-type Kind = 'return' | 'training' | 'exam';
+type Kind = 'return' | 'training' | 'exam' | 'marketing';
 
 export async function notifyRoles(roles: string[], kind: Kind, sourceId: string, title: string, body: string) {
   const users = await UserModel.find({ role: { $in: roles }, active: true }).select('_id').lean();

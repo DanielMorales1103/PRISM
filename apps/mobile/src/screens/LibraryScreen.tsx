@@ -1,5 +1,6 @@
 import { createElement, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { WebView } from 'react-native-webview';
 import { BookOpenCheck, CircleHelp, ExternalLink, Eye, FileArchive, ImageIcon, Library, Package, Search, X } from 'lucide-react-native';
 import { api, LibraryAsset, LibraryExam, LibraryResponse } from '../services/api';
 import { loadToken } from '../services/session';
@@ -7,7 +8,7 @@ import { presentationHtmlFromArchive } from '../services/presentationPackage';
 import { colors, radius, shadows, spacing } from '../theme/theme';
 
 type ViewMode = 'cycles' | 'products';
-type Preview = { type: 'cover'; url: string; title: string } | { type: 'presentation'; htmlUrl: string; title: string } | { type: 'exam'; exam: LibraryExam; title: string };
+type Preview = { type: 'cover'; url: string; title: string } | { type: 'presentation'; htmlUrl?: string; html?: string; title: string } | { type: 'exam'; exam: LibraryExam; title: string };
 
 const formatDate = (value?: string) => value ? new Date(value).toLocaleDateString('es-GT', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 const formatSize = (size: number) => size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / (1024 * 1024)).toFixed(1)} MB`;
@@ -79,16 +80,16 @@ export function LibraryScreen() {
         setPreview({ type: 'cover', url: access.url, title: `${asset.productName} · Portada v${asset.version}` });
         return;
       }
-      if (Platform.OS !== 'web') {
-        await Linking.openURL(access.url);
-        return;
-      }
       const response = await fetch(access.url);
       if (!response.ok) throw new Error('No se pudo descargar esta versión.');
       const html = await presentationHtmlFromArchive(await response.arrayBuffer());
       if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
-      objectUrl.current = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-      setPreview({ type: 'presentation', htmlUrl: objectUrl.current, title: `${asset.productName} · Presentación v${asset.version}` });
+      if (Platform.OS === 'web') {
+        objectUrl.current = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+        setPreview({ type: 'presentation', htmlUrl: objectUrl.current, title: `${asset.productName} · Presentación v${asset.version}` });
+      } else {
+        setPreview({ type: 'presentation', html, title: `${asset.productName} · Presentación v${asset.version}` });
+      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'No se pudo abrir el archivo.');
     } finally {
@@ -117,7 +118,7 @@ export function LibraryScreen() {
       {data && mode === 'products' ? <View style={styles.sections}>{productGroups.map((group) => <View key={group.productId} style={styles.section}><View style={styles.sectionHeader}><View><Text style={styles.sectionTitle}>{group.productName}</Text><Text style={styles.sectionSubtitle}>{group.productLine} · {group.assets.length} versiones guardadas</Text></View></View><View style={styles.assetList}>{group.assets.map((asset) => <View key={asset.id} style={styles.row}><View style={styles.rowIcon}>{asset.type === 'cover' ? <ImageIcon size={20} color={colors.primary} /> : <FileArchive size={20} color={colors.primary} />}</View><View style={styles.rowCopy}><View style={styles.rowTitleLine}><Text style={styles.rowTitle}>{asset.type === 'cover' ? 'Portada' : 'Presentación'} v{asset.version}</Text>{asset.active ? <Text style={styles.currentBadge}>Vigente</Text> : <Text style={styles.historyBadge}>Histórica</Text>}</View><Text style={styles.rowMeta}>{asset.fileName} · {formatSize(asset.size)} · {formatDate(asset.createdAt)}</Text></View><Pressable disabled={openingId === asset.id} onPress={() => { void openAsset(asset); }} style={styles.openButton}>{openingId === asset.id ? <ActivityIndicator size="small" color={colors.primary} /> : <><ExternalLink size={16} color={colors.primary} /><Text style={styles.openText}>Abrir</Text></>}</Pressable></View>)}</View></View>)}{productGroups.length === 0 ? <EmptyState text="No hay versiones de producto para este filtro." /> : null}</View> : null}
     </ScrollView>
 
-    <Modal visible={Boolean(preview)} transparent animationType="fade" onRequestClose={closePreview}><View style={styles.modalOverlay}><View style={styles.modal}><View style={styles.modalHeader}><Text style={styles.modalTitle}>{preview?.title}</Text><Pressable accessibilityLabel="Cerrar vista previa" onPress={closePreview} style={styles.closeButton}><X size={20} color={colors.text} /></Pressable></View><View style={styles.preview}>{preview?.type === 'cover' ? <Image source={{ uri: preview.url }} style={styles.previewImage} resizeMode="contain" /> : preview?.type === 'presentation' ? createElement('iframe', { src: preview.htmlUrl, title: preview.title, sandbox: 'allow-scripts allow-forms allow-popups', style: { width: '100%', height: '100%', border: 0, backgroundColor: '#FFFFFF' } }) : preview?.type === 'exam' ? <ExamPreview exam={preview.exam} /> : null}</View></View></View></Modal>
+    <Modal visible={Boolean(preview)} transparent animationType="fade" onRequestClose={closePreview}><View style={styles.modalOverlay}><View style={styles.modal}><View style={styles.modalHeader}><Text style={styles.modalTitle}>{preview?.title}</Text><Pressable accessibilityLabel="Cerrar vista previa" onPress={closePreview} style={styles.closeButton}><X size={20} color={colors.text} /></Pressable></View><View style={styles.preview}>{preview?.type === 'cover' ? <Image source={{ uri: preview.url }} style={styles.previewImage} resizeMode="contain" /> : preview?.type === 'presentation' && Platform.OS === 'web' && preview.htmlUrl ? createElement('iframe', { src: preview.htmlUrl, title: preview.title, sandbox: 'allow-scripts allow-forms allow-popups', style: { width: '100%', height: '100%', border: 0, backgroundColor: '#FFFFFF' } }) : preview?.type === 'presentation' && preview.html ? <WebView source={{ html: preview.html }} originWhitelist={['*']} javaScriptEnabled domStorageEnabled allowsInlineMediaPlayback mediaPlaybackRequiresUserAction={false} style={styles.nativePreview} /> : preview?.type === 'exam' ? <ExamPreview exam={preview.exam} /> : null}</View></View></View></Modal>
   </View>;
 }
 
@@ -148,6 +149,6 @@ const styles = StyleSheet.create({
   assetList: { borderTopWidth: 1, borderTopColor: colors.border }, row: { minHeight: 82, flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border, paddingVertical: spacing.md }, rowIcon: { width: 42, height: 42, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primarySoft }, rowCopy: { flex: 1, minWidth: 160, gap: 3 }, rowTitleLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm }, rowTitle: { color: colors.text, fontSize: 15, fontWeight: '900' }, rowMeta: { color: colors.muted, fontSize: 12, fontWeight: '700' }, rowDescription: { color: colors.muted, fontSize: 13 }, currentBadge: { color: colors.success, fontSize: 10, fontWeight: '900', backgroundColor: '#E8F7F4', borderRadius: 5, paddingHorizontal: 7, paddingVertical: 4 }, historyBadge: { color: colors.muted, fontSize: 10, fontWeight: '900', backgroundColor: '#F0F1F3', borderRadius: 5, paddingHorizontal: 7, paddingVertical: 4 },
   openButton: { minHeight: 38, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: colors.primary, borderRadius: 8, paddingHorizontal: spacing.md }, openText: { color: colors.primary, fontSize: 12, fontWeight: '900' },
   empty: { minHeight: 180, alignItems: 'center', justifyContent: 'center', gap: spacing.sm, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 8 }, emptyText: { color: colors.muted, fontWeight: '700' },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(17,24,39,0.58)', alignItems: 'center', justifyContent: 'center', padding: spacing.lg }, modal: { width: '100%', maxWidth: 1180, height: '88%', borderRadius: 8, overflow: 'hidden', backgroundColor: colors.surface }, modalHeader: { minHeight: 58, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border, paddingHorizontal: spacing.lg }, modalTitle: { flex: 1, color: colors.text, fontSize: 17, fontWeight: '900' }, closeButton: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 8 }, preview: { flex: 1, backgroundColor: '#FFFFFF' }, previewImage: { width: '100%', height: '100%' },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(17,24,39,0.58)', alignItems: 'center', justifyContent: 'center', padding: spacing.lg }, modal: { width: '100%', maxWidth: 1180, height: '88%', borderRadius: 8, overflow: 'hidden', backgroundColor: colors.surface }, modalHeader: { minHeight: 58, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border, paddingHorizontal: spacing.lg }, modalTitle: { flex: 1, color: colors.text, fontSize: 17, fontWeight: '900' }, closeButton: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 8 }, preview: { flex: 1, backgroundColor: '#FFFFFF' }, nativePreview: { flex: 1, backgroundColor: '#FFFFFF' }, previewImage: { width: '100%', height: '100%' },
   examPreview: { width: '100%', maxWidth: 860, alignSelf: 'center', padding: spacing.xl, gap: spacing.md }, examSummary: { gap: 5, paddingBottom: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border }, examSummaryTitle: { color: colors.text, fontSize: 20, fontWeight: '900' }, examSummaryMeta: { color: colors.muted, fontWeight: '700' }, examQuestion: { gap: spacing.md, borderWidth: 1, borderColor: colors.border, borderRadius: 8, padding: spacing.lg, backgroundColor: colors.surface }, examQuestionTitle: { color: colors.text, fontSize: 16, fontWeight: '900' }, examOptions: { gap: spacing.sm }, examOption: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: spacing.md, backgroundColor: '#FAFAFB' }, examOptionCorrect: { borderColor: colors.success, backgroundColor: '#E8F7F4' }, optionBullet: { width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: colors.muted }, optionBulletCorrect: { borderColor: colors.success, backgroundColor: colors.success }, examOptionText: { flex: 1, color: colors.text }, correctLabel: { color: colors.success, fontSize: 11, fontWeight: '900' }, shortAnswer: { minHeight: 52, justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingHorizontal: spacing.md, backgroundColor: '#FAFAFB' }, shortAnswerText: { color: colors.muted, fontStyle: 'italic' },
 });

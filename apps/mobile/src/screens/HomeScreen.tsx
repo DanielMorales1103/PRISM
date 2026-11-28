@@ -339,8 +339,10 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   quickCardWide: {
-    flex: 0,
-    width: '47%',
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: '45%',
+    minWidth: 0,
     height: 150,
     minHeight: 0,
   },

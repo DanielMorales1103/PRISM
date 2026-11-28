@@ -1,6 +1,6 @@
 import type { Product } from '@prism/shared';
 import { createElement, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { ArrowLeft, Play, Presentation } from 'lucide-react-native';
 import { WebView } from 'react-native-webview';
 import { SessionUser, VisitDoctorSnapshot } from '../app/types';
@@ -22,6 +22,8 @@ type OfflineStage = 'doctor' | 'products' | 'presentation' | 'result' | 'comment
 const offlineUser: SessionUser = { id: 'offline', name: 'Visitador', email: '', role: 'visitador' };
 
 export function OfflineVisitScreen({ currentUser, onBack, onSaved }: OfflineVisitScreenProps) {
+  const { width, height } = useWindowDimensions();
+  const compact = width < 900 || height > width;
   const [catalog, setCatalog] = useState<OfflineCatalogSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [stage, setStage] = useState<OfflineStage>('doctor');
@@ -88,10 +90,10 @@ export function OfflineVisitScreen({ currentUser, onBack, onSaved }: OfflineVisi
     }
 
     if (!presentationStarted) {
-      return <View style={styles.coverScreen}><Pressable onPress={() => setStage('products')} style={styles.backButton}><ArrowLeft size={23} color={colors.text} /></Pressable><View style={styles.coverCard}>{presentation?.coverUri ? <Image source={{ uri: presentation.coverUri }} style={styles.coverImage} resizeMode="cover" /> : <View style={styles.coverPlaceholder}><Presentation size={56} color={colors.primary} /></View>}<View style={styles.coverBody}><Text style={styles.eyebrow}>PRESENTACIÓN DE PRODUCTO</Text><Text style={styles.productName}>{product.name}</Text><Text style={styles.productDescription}>{product.presentation}</Text>{presentation ? <Pressable onPress={() => setPresentationStarted(true)} style={styles.primaryButton}><Play size={20} color={colors.onPrimary} fill={colors.onPrimary} /><Text style={styles.primaryButtonText}>Iniciar presentación</Text></Pressable> : <><Text style={styles.unavailable}>Este producto no tiene una presentación descargada.</Text><Pressable onPress={finish} style={styles.primaryButton}><Text style={styles.primaryButtonText}>{hasNext ? 'Siguiente producto' : 'Continuar al resultado'}</Text></Pressable></>}</View></View></View>;
+      return <View style={styles.coverScreen}><Pressable onPress={() => setStage('products')} style={styles.backButton}><ArrowLeft size={23} color={colors.text} /></Pressable><View style={[styles.coverCard, compact && styles.coverCardCompact]}>{presentation?.coverUri ? <Image source={{ uri: presentation.coverUri }} style={[styles.coverImage, compact && styles.coverImageCompact]} resizeMode="cover" /> : <View style={[styles.coverPlaceholder, compact && styles.coverImageCompact]}><Presentation size={56} color={colors.primary} /></View>}<View style={[styles.coverBody, compact && styles.coverBodyCompact]}><Text style={styles.eyebrow}>PRESENTACIÓN DE PRODUCTO</Text><Text style={[styles.productName, compact && styles.productNameCompact]}>{product.name}</Text><Text style={styles.productDescription}>{product.presentation}</Text>{presentation ? <Pressable onPress={() => setPresentationStarted(true)} style={[styles.primaryButton, styles.contentButton]}><Play size={20} color={colors.onPrimary} fill={colors.onPrimary} /><Text style={styles.primaryButtonText}>Iniciar presentación</Text></Pressable> : <><Text style={styles.unavailable}>Este producto no tiene una presentación descargada.</Text><Pressable onPress={finish} style={[styles.primaryButton, styles.contentButton]}><Text style={styles.primaryButtonText}>{hasNext ? 'Siguiente producto' : 'Continuar al resultado'}</Text></Pressable></>}</View></View></View>;
     }
 
-    return <View style={styles.viewer}><View style={styles.viewerControls}><Pressable onPress={finish} style={styles.finishButton}><Text style={styles.finishText}>{hasNext ? 'Siguiente producto' : 'Finalizar presentación'}</Text></Pressable></View>{Platform.OS === 'web' && presentation?.html ? createElement('iframe', { srcDoc: presentation.html, title: `Presentación de ${product.name}`, sandbox: 'allow-scripts allow-forms allow-popups', style: { width: '100%', height: '100%', border: 0, backgroundColor: '#FFFFFF' } }) : presentation?.uri ? <WebView source={{ uri: presentation.uri }} originWhitelist={['*']} allowFileAccess /> : null}</View>;
+    return <View style={styles.viewer}><View style={[styles.viewerControls, compact && styles.viewerControlsCompact]}><Pressable onPress={finish} style={[styles.finishButton, compact && styles.finishButtonCompact]}><Text style={styles.finishText}>{hasNext ? 'Siguiente producto' : 'Finalizar presentación'}</Text></Pressable></View>{Platform.OS === 'web' && presentation?.html ? createElement('iframe', { srcDoc: presentation.html, title: `Presentación de ${product.name}`, sandbox: 'allow-scripts allow-forms allow-popups', style: { width: '100%', height: '100%', border: 0, backgroundColor: '#FFFFFF' } }) : presentation?.uri ? <WebView source={{ uri: presentation.uri }} originWhitelist={['*']} allowFileAccess /> : null}</View>;
   }
 
   if (stage === 'result') {
@@ -132,17 +134,24 @@ const styles = StyleSheet.create({
   coverScreen: { flex: 1, backgroundColor: colors.background, padding: spacing.xl, gap: spacing.xl },
   backButton: { width: 46, height: 46, borderRadius: 10, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   coverCard: { flex: 1, maxWidth: 1120, width: '100%', alignSelf: 'center', flexDirection: 'row', overflow: 'hidden', borderRadius: 8, backgroundColor: colors.surface, ...shadows.card },
+  coverCardCompact: { flexDirection: 'column' },
   coverImage: { width: '50%', height: '100%', backgroundColor: colors.primarySoft },
   coverPlaceholder: { width: '50%', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primarySoft },
+  coverImageCompact: { width: '100%', height: 190, minHeight: 140 },
   coverBody: { flex: 1, justifyContent: 'center', alignItems: 'flex-start', padding: 56, gap: spacing.md },
+  coverBodyCompact: { width: '100%', padding: spacing.xl, alignItems: 'stretch' },
   eyebrow: { color: colors.primary, fontSize: 13, fontWeight: '900' },
-  productName: { color: colors.text, fontSize: 42, fontWeight: '900' },
+  productName: { color: colors.text, fontSize: 42, fontWeight: '900', flexShrink: 1 },
+  productNameCompact: { fontSize: 30 },
   productDescription: { color: colors.muted, fontSize: 18, lineHeight: 27, marginBottom: spacing.lg },
   unavailable: { color: colors.muted, fontSize: 15, fontWeight: '700' },
   primaryButton: { minHeight: 50, borderRadius: 8, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.lg },
-  primaryButtonText: { color: colors.onPrimary, fontSize: 15, fontWeight: '900' },
+  contentButton: { maxWidth: '100%' },
+  primaryButtonText: { flexShrink: 1, color: colors.onPrimary, fontSize: 15, fontWeight: '900', textAlign: 'center' },
   viewer: { flex: 1, backgroundColor: colors.surface },
   viewerControls: { position: 'absolute', top: spacing.md, right: spacing.md, zIndex: 2 },
+  viewerControlsCompact: { right: spacing.sm, top: spacing.sm, maxWidth: '72%' },
   finishButton: { minHeight: 42, borderRadius: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.md, backgroundColor: colors.primary, ...shadows.card },
-  finishText: { color: colors.onPrimary, fontSize: 14, fontWeight: '900' },
+  finishButtonCompact: { maxWidth: '100%', paddingHorizontal: spacing.sm },
+  finishText: { flexShrink: 1, textAlign: 'center', color: colors.onPrimary, fontSize: 14, fontWeight: '900' },
 });

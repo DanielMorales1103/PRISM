@@ -62,6 +62,8 @@ function serializeDoctor(doctor: any) {
     visitHours: doctor.schedule?.visitHours,
     assignedUserId: doctor.assignedUserId?.toString(),
     location: doctor.location,
+    isCustomer: doctor.isCustomer ?? false,
+    purchases: doctor.purchases ?? [],
     active: doctor.active,
     deletedAt: doctor.deletedAt,
   };
@@ -84,6 +86,8 @@ function serializePharmacy(pharmacy: any) {
     visitHours: pharmacy.schedule?.visitHours,
     assignedUserId: pharmacy.assignedUserId?.toString(),
     location: pharmacy.location,
+    isCustomer: pharmacy.isCustomer ?? false,
+    purchases: pharmacy.purchases ?? [],
     active: pharmacy.active,
     deletedAt: pharmacy.deletedAt,
   };
@@ -103,6 +107,8 @@ function serializeInstitution(institution: any) {
     visitHours: institution.schedule?.visitHours,
     assignedUserId: institution.assignedUserId?.toString(),
     location: institution.location,
+    isCustomer: institution.isCustomer ?? false,
+    purchases: institution.purchases ?? [],
     active: institution.active,
     deletedAt: institution.deletedAt,
   };

@@ -22,7 +22,7 @@ export function InteractivePresentationScreen({ product, onClose, onFinish }: In
         <X size={28} color="#050505" />
       </Pressable>
 
-      <View style={styles.productPill}>
+      <View style={[styles.productPill, compact && styles.productPillCompact]}>
         <View style={styles.dot} />
         <Text style={styles.pillText}>PRESENTACION DE PRODUCTO</Text>
         <Text style={styles.pillDivider}>|</Text>
@@ -35,7 +35,7 @@ export function InteractivePresentationScreen({ product, onClose, onFinish }: In
         {slide === 2 && <ResultsSlide product={product} compact={compact} />}
       </View>
 
-      <View style={styles.controls}>
+      <View style={[styles.controls, compact && styles.controlsCompact]}>
         <Pressable
           onPress={() => setSlide((current) => Math.max(current - 1, 0))}
           disabled={slide === 0}
@@ -48,7 +48,7 @@ export function InteractivePresentationScreen({ product, onClose, onFinish }: In
             <View key={index} style={[styles.indicatorDot, slide === index && styles.indicatorDotActive]} />
           ))}
         </View>
-        <Pressable onPress={next} style={({ pressed }) => [styles.continueButton, pressed && styles.pressed]}>
+        <Pressable onPress={next} style={({ pressed }) => [styles.continueButton, compact && styles.continueButtonCompact, pressed && styles.pressed]}>
           <Text style={styles.continueText}>{slide === 2 ? 'CERRAR VISITA' : 'CONTINUAR'}</Text>
           <View style={styles.arrowBox}>
             <ArrowRight size={22} color={colors.onPrimary} />
@@ -179,6 +179,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     ...shadows.card,
   },
+  productPillCompact: { left: 72, right: spacing.sm, maxWidth: 'auto', paddingHorizontal: spacing.md, gap: spacing.sm },
   dot: {
     width: 10,
     height: 10,
@@ -186,6 +187,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   pillText: {
+    flexShrink: 1,
     color: '#050505',
     fontSize: 14,
     fontWeight: '900',
@@ -196,6 +198,7 @@ const styles = StyleSheet.create({
     fontSize: 20,
   },
   pillProduct: {
+    flexShrink: 1,
     color: colors.primary,
     fontSize: 13,
     fontWeight: '900',
@@ -328,6 +331,7 @@ const styles = StyleSheet.create({
     lineHeight: 36,
     marginVertical: spacing.xl,
   },
+  
   bulletRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -494,6 +498,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.lg,
   },
+  controlsCompact: { left: spacing.sm, right: spacing.sm, bottom: spacing.sm, gap: spacing.sm },
   roundButton: {
     width: 58,
     height: 58,
@@ -538,7 +543,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
     ...shadows.card,
   },
+  continueButtonCompact: { minHeight: 58, borderRadius: 16, paddingHorizontal: spacing.md, gap: spacing.sm, flexShrink: 1 },
   continueText: {
+    flexShrink: 1,
     color: colors.onPrimary,
     fontSize: 18,
     fontWeight: '900',

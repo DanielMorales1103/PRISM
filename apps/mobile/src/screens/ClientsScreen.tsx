@@ -14,11 +14,12 @@ interface ClientsScreenProps {
   currentUser: SessionUser;
 }
 
-type ClientTab = 'doctors' | 'pharmacies';
+type ClientTab = 'doctors' | 'pharmacies' | 'institutions';
 type CreateType = 'doctor' | 'pharmacy';
 type ListFilter = 'active' | 'deleted';
 type ManagedClient = Doctor | Pharmacy;
 type ClientRow = Doctor | Pharmacy | Institution;
+type ClientWithPurchases = ClientRow & { isCustomer?: boolean; purchases?: Array<{ productName: string; quantity: number }> };
 
 interface ClientFormState {
   name: string;
@@ -69,6 +70,7 @@ const emptyForm: ClientFormState = {
 const tabLabels: Record<ClientTab, string> = {
   doctors: 'Medicos',
   pharmacies: 'Farmacias',
+  institutions: 'Instituciones',
 };
 
 const typeLabels: Record<CreateType, string> = {
@@ -106,6 +108,7 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
   const [confirmation, setConfirmation] = useState('');
   const [assignmentMessageType, setAssignmentMessageType] = useState<'success' | 'error'>('success');
   const [directorySearch, setDirectorySearch] = useState('');
+  const [purchaseSearch, setPurchaseSearch] = useState('');
   const [visitadorMenuOpen, setVisitadorMenuOpen] = useState(false);
   const [clientResultsOpen, setClientResultsOpen] = useState(false);
 
@@ -162,20 +165,18 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
   const scopedPharmacies = useMemo(() => currentUser.role === 'visitador' ? pharmacies.filter((pharmacy) => pharmacy.assignedUserId === currentUser.id) : pharmacies, [currentUser.id, currentUser.role, pharmacies]);
   const scopedInstitutions = useMemo(() => currentUser.role === 'visitador' ? institutions.filter((institution) => institution.assignedUserId === currentUser.id) : institutions, [currentUser.id, currentUser.role, institutions]);
   const currentRows = useMemo(() => {
-    const rows = tab === 'doctors' ? scopedDoctors : scopedPharmacies;
+    const rows = tab === 'doctors' ? scopedDoctors : tab === 'pharmacies' ? scopedPharmacies : scopedInstitutions;
     return rows.filter((client) => (listFilter === 'active' ? client.active : !client.active) && (!showOnlyFree || !client.assignedUserId));
-  }, [listFilter, scopedDoctors, scopedPharmacies, showOnlyFree, tab]);
+  }, [listFilter, scopedDoctors, scopedPharmacies, scopedInstitutions, showOnlyFree, tab]);
   const visibleCurrentRows = useMemo(() => {
     const normalizedSearch = directorySearch.trim().toLocaleLowerCase();
-
-    if (!normalizedSearch && !showOnlyFree) {
-      return [];
-    }
+    const normalizedPurchase = purchaseSearch.trim().toLocaleLowerCase();
 
     return currentRows
       .filter((client) => `${client.name} ${client.address}`.toLocaleLowerCase().includes(normalizedSearch))
-      .slice(0, 20);
-  }, [currentRows, directorySearch]);
+      .filter((client) => !normalizedPurchase || (client as ClientWithPurchases).purchases?.some((purchase) => purchase.productName.toLocaleLowerCase().includes(normalizedPurchase)))
+      ;
+  }, [currentRows, directorySearch, purchaseSearch, showOnlyFree]);
 
   const assignableClients = useMemo(() => {
     const rows = tab === 'doctors' ? doctors : pharmacies;
@@ -206,7 +207,7 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
   }, [users]);
   const activeDoctors = scopedDoctors.filter((doctor) => doctor.active).length;
   const activePharmacies = scopedPharmacies.filter((pharmacy) => pharmacy.active).length;
-  const freeClientCount = (tab === 'doctors' ? doctors : pharmacies).filter((client) => client.active && !client.assignedUserId).length;
+  const freeClientCount = (tab === 'doctors' ? doctors : tab === 'pharmacies' ? pharmacies : institutions).filter((client) => client.active && !client.assignedUserId).length;
   const activeInstitutions = scopedInstitutions.filter((institution) => institution.active).length;
   const canDeleteFromTab = canEdit;
 
@@ -216,6 +217,7 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
     setAssignmentSearch('');
     setAssignmentMessage('');
     setDirectorySearch('');
+    setPurchaseSearch('');
     setVisitadorMenuOpen(false);
     setClientResultsOpen(false);
   }, [tab]);
@@ -676,7 +678,7 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
       <View style={styles.listCard}>
         <View style={styles.listHeader}>
           <View>
-            <Text style={styles.cardTitle}>{tab === 'doctors' ? 'Médicos registrados' : 'Farmacias registradas'}</Text>
+            <Text style={styles.cardTitle}>{tab === 'doctors' ? 'Médicos registrados' : tab === 'pharmacies' ? 'Farmacias registradas' : 'Instituciones registradas'}</Text>
             <Text style={styles.subhead}>{loading ? 'Cargando datos...' : `${currentRows.length} ${listFilter === 'active' ? 'activos' : 'eliminados'}`}</Text>
           </View>
           {!canEdit && <Text style={styles.readOnlyBadge}>Solo consulta</Text>}
@@ -684,7 +686,7 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
 
         <View style={styles.controlsRow}>
           <View style={styles.segment}>
-            {(['doctors', 'pharmacies'] as ClientTab[]).map((nextTab) => (
+            {(['doctors', 'pharmacies', 'institutions'] as ClientTab[]).map((nextTab) => (
               <Pressable key={nextTab} onPress={() => setTab(nextTab)} style={[styles.segmentOption, tab === nextTab && styles.segmentActive]}>
                 <Text style={[styles.segmentText, tab === nextTab && styles.segmentTextActive]}>{tabLabels[nextTab]}</Text>
               </Pressable>
@@ -712,21 +714,22 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
           placeholderTextColor="#9CA3AF"
           style={styles.directorySearch}
         />
+        <TextInput
+          value={purchaseSearch}
+          onChangeText={setPurchaseSearch}
+          placeholder="Filtrar por producto comprado"
+          placeholderTextColor="#9CA3AF"
+          style={styles.directorySearch}
+        />
 
-        {!directorySearch.trim() && !showOnlyFree ? (
-          <View style={styles.emptyState}>
-            <Text style={styles.emptyTitle}>Busca un registro</Text>
-            <Text style={styles.emptyText}>Escribe un nombre o dirección para consultar los registros disponibles.</Text>
-          </View>
-        ) : (
-          <>
+        <>
             <View style={styles.tableHeader}>
               <Text style={[styles.tableHeadText, styles.nameColumn]}>Nombre</Text>
               <Text style={styles.tableHeadText}>Categoria</Text>
               <Text style={styles.tableHeadText}>Visitador</Text>
               <Text style={[styles.tableHeadText, styles.addressColumn]}>Direccion / centro</Text>
               <Text style={styles.tableHeadText}>Contacto</Text>
-              {canDeleteFromTab && <Text style={styles.tableHeadText}>Accion</Text>}
+              {canDeleteFromTab && tab !== 'institutions' && <Text style={styles.tableHeadText}>Accion</Text>}
             </View>
 
             {visibleCurrentRows.length === 0 && (
@@ -736,22 +739,23 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
               </View>
             )}
 
-            {visibleCurrentRows.map((client) => (
+              {visibleCurrentRows.map((client) => (
               <View key={client.id} style={[styles.clientRow, !client.active && styles.clientRowInactive]}>
                 <View style={[styles.nameColumn, styles.clientMain]}>
                   <View style={styles.rowIcon}>
                     <CircleUserRound size={17} color={client.active ? colors.primary : colors.muted} />
                   </View>
                   <View style={styles.nameTextWrap}>
-                    <Text style={styles.clientName}>{client.name}</Text>
+                    <View style={styles.clientNameRow}><Text style={styles.clientName}>{client.name}</Text><Text style={[styles.customerBadge, (client as ClientWithPurchases).isCustomer ? styles.customerBadgeActive : styles.customerBadgeProspect]}>{(client as ClientWithPurchases).isCustomer ? `Cliente · ${(client as ClientWithPurchases).purchases?.length ?? 0} compra${(client as ClientWithPurchases).purchases?.length === 1 ? '' : 's'}` : 'Prospecto'}</Text></View>
                     <Text style={styles.clientMeta}>{getClientSubtitle(client)}</Text>
+                    {(client as ClientWithPurchases).isCustomer && (client as ClientWithPurchases).purchases?.length ? <Text style={styles.purchaseMeta} numberOfLines={1}>Compró: {(client as ClientWithPurchases).purchases?.slice(-3).map((purchase) => `${purchase.productName} x${purchase.quantity}`).join(', ')}</Text> : null}
                   </View>
                 </View>
                 <Text style={styles.tableCell}>{client.category}</Text>
                 <Text style={styles.tableCell} numberOfLines={2}>{getAssignedName(client.assignedUserId, usersById)}</Text>
                 <Text style={[styles.tableCell, styles.addressColumn]} numberOfLines={2}>{getClientAddress(client)}</Text>
                 <Text style={styles.tableCell} numberOfLines={2}>{getClientContact(client)}</Text>
-                {canDeleteFromTab && (
+                {canDeleteFromTab && client.type !== 'institution' && (
                   <View style={styles.rowActions}>
                     <Pressable accessibilityLabel={`Editar ${client.name}`} disabled={!client.active} onPress={() => openEdit(client)} style={({ pressed }) => [styles.editButton, pressed && styles.deleteButtonPressed, !client.active && styles.deleteButtonDisabled]}><Pencil size={16} color={colors.primary} /><Text style={styles.editButtonText}>Editar</Text></Pressable>
                     <Pressable
@@ -766,8 +770,7 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
                 )}
               </View>
             ))}
-          </>
-        )}
+        </>
       </View>
 
       <Modal transparent visible={createdClient !== null} animationType="fade" onRequestClose={() => setCreatedClient(null)}>
@@ -1526,14 +1529,40 @@ const styles = StyleSheet.create({
   nameTextWrap: {
     flex: 1,
   },
+  clientNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
   clientName: {
     color: colors.text,
     fontSize: 15,
     fontWeight: '900',
   },
+  customerBadge: {
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    fontSize: 10,
+    fontWeight: '900',
+  },
+  customerBadgeActive: {
+    color: colors.success,
+    backgroundColor: '#E1F4EF',
+  },
+  customerBadgeProspect: {
+    color: colors.muted,
+    backgroundColor: '#F0F1F3',
+  },
   clientMeta: {
     color: colors.muted,
     fontSize: 13,
+    marginTop: 2,
+  },
+  purchaseMeta: {
+    color: colors.primaryDark,
+    fontSize: 11,
     marginTop: 2,
   },
   tableCell: {
