@@ -364,11 +364,11 @@ export function AppShell() {
   }
 
   if (screen === 'offline-visit') {
-    return <OfflineVisitScreen key={offlineVisitKey} currentUser={user} onBack={() => setScreen(user && apiAvailable ? 'home' : 'login')} onSaved={() => {
+    return <SafeAreaView style={styles.safeArea}><OfflineVisitScreen key={offlineVisitKey} currentUser={user} onBack={() => setScreen(user && apiAvailable ? 'home' : 'login')} onSaved={() => {
       void loadOfflineVisits().then(setOfflineVisits);
       setOfflineVisitKey((current) => current + 1);
       setScreen(user && apiAvailable ? 'home' : 'login');
-    }} />;
+    }} /></SafeAreaView>;
   }
 
   if (screen === 'login' || !user) {

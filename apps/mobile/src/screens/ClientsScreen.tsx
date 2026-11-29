@@ -800,13 +800,13 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
         />
 
         <>
-            <ScrollView horizontal><View style={{ minWidth: 1200, flex: 1 }}><View style={styles.tableHeader}>
+            <ScrollView horizontal><View style={{ width: 1280 }}><View style={styles.tableHeader}>
               <Text style={[styles.tableHeadText, styles.nameColumn]}>Nombre</Text>
               <Text style={styles.tableHeadText}>Categoria</Text>
               <Text style={styles.tableHeadText}>Visitador</Text>
               <Text style={[styles.tableHeadText, styles.addressColumn]}>Direccion / centro</Text>
               <Text style={styles.tableHeadText}>Contacto</Text>
-              {canDeleteFromTab && <Text style={styles.tableHeadText}>Accion</Text>}
+              {canDeleteFromTab && <Text style={[styles.tableHeadText, { width: 190 }]}>Accion</Text>}
             </View>
 
             {!directoryLoading && directoryRows.length === 0 && (
@@ -823,7 +823,7 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
                     <CircleUserRound size={17} color={client.active ? colors.primary : colors.muted} />
                   </View>
                   <View style={styles.nameTextWrap}>
-                    <View style={styles.clientNameRow}><Text style={styles.clientName}>{client.name}</Text><Text style={[styles.customerBadge, (client as ClientWithPurchases).isCustomer ? styles.customerBadgeActive : styles.customerBadgeProspect]}>{(client as ClientWithPurchases).isCustomer ? `Cliente · ${(client as ClientWithPurchases).purchases?.length ?? 0} compra${(client as ClientWithPurchases).purchases?.length === 1 ? '' : 's'}` : 'Prospecto'}</Text></View>
+                    <View style={styles.clientNameRow}><Text style={styles.clientName} numberOfLines={2}>{client.name}</Text><Text style={[styles.customerBadge, (client as ClientWithPurchases).isCustomer ? styles.customerBadgeActive : styles.customerBadgeProspect]}>{(client as ClientWithPurchases).isCustomer ? `Cliente · ${(client as ClientWithPurchases).purchases?.length ?? 0} compra${(client as ClientWithPurchases).purchases?.length === 1 ? '' : 's'}` : 'Prospecto'}</Text></View>
                     <Text style={styles.clientMeta}>{getClientSubtitle(client)}</Text>
                     {(client as ClientWithPurchases).isCustomer && (client as ClientWithPurchases).purchases?.length ? <Text style={styles.purchaseMeta} numberOfLines={1}>Compró: {(client as ClientWithPurchases).purchases?.slice(-3).map((purchase) => `${purchase.productName} x${purchase.quantity}`).join(', ')}</Text> : null}
                   </View>
@@ -1576,12 +1576,12 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   nameColumn: {
-    flex: 1.4,
-    minWidth: 260,
+    width: 320,
+    flexShrink: 0,
   },
   addressColumn: {
-    flex: 1.2,
-    minWidth: 220,
+    width: 260,
+    flexShrink: 0,
   },
   clientRow: {
     minHeight: 78,
@@ -1612,8 +1612,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   clientNameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: 'column',
+    alignItems: 'flex-start',
     flexWrap: 'wrap',
     gap: spacing.sm,
   },

@@ -69,7 +69,8 @@ export function NewVisitScreen({ currentUser, onBack, onContinue, offline = fals
   const [manualClinic, setManualClinic] = useState('');
   const [manualAddress, setManualAddress] = useState('');
   const { width, height } = useWindowDimensions();
-  const wide = width >= 1400 && width > height;
+  const [panelWidth, setPanelWidth] = useState(width);
+  const wide = panelWidth >= 760 && width > height;
 
   useEffect(() => {
     if (offline) return;
@@ -112,7 +113,7 @@ export function NewVisitScreen({ currentUser, onBack, onContinue, offline = fals
   const showDoctorDropdown = doctorQuery.length > 0 && selectedDoctor?.name !== doctorQuery;
 
   return (
-    <View style={styles.screen}>
+    <View style={styles.screen} onLayout={(event) => setPanelWidth(event.nativeEvent.layout.width)}>
       <View style={styles.topbar}>
         <Pressable onPress={onBack} style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
           <ArrowLeft size={26} color={colors.text} />
@@ -127,9 +128,11 @@ export function NewVisitScreen({ currentUser, onBack, onContinue, offline = fals
         </View>
       </View>
 
-      <View style={[styles.body, !wide && styles.bodyStacked]}>
+      <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={[styles.body, wide ? { flex: 1, minHeight: 0 } : styles.bodyStacked]} scrollEnabled={!wide} nestedScrollEnabled keyboardShouldPersistTaps="handled">
         <ScrollView
-          style={[styles.formPanel, offline && styles.offlineFormPanel]}
+          style={[styles.formPanel, !wide && { flex: 0 }, offline && styles.offlineFormPanel]}
+          scrollEnabled={wide}
+          nestedScrollEnabled
           contentContainerStyle={[styles.formPanelContent, offline && styles.offlineFormPanelContent]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -138,7 +141,7 @@ export function NewVisitScreen({ currentUser, onBack, onContinue, offline = fals
             <Text style={styles.sectionTitle}>Informacion del Medico</Text>
             <Text style={styles.sectionDescription}>Completa los datos para personalizar la experiencia.</Text>
 
-            <View style={[styles.formRow, !wide && styles.formRowStacked]}>
+            <View style={[styles.formRow, (!offline || panelWidth < 700) && styles.formRowStacked]}>
               <View style={[styles.fieldGroup, styles.rowFieldGroup]}>
                 <Text style={styles.label}>Nombre del Medico</Text>
                 <View style={styles.autocompleteWrap}>
@@ -235,7 +238,7 @@ export function NewVisitScreen({ currentUser, onBack, onContinue, offline = fals
           </Pressable>
         </ScrollView>
 
-        {!offline && <View style={styles.mapPanel}>
+        {!offline && <View style={[styles.mapPanel, !wide && { flex: 0, minHeight: 420 }]}>
           {selectedDoctor?.location ? <View style={{ flex: 1, minHeight: 240, width: '100%' }}><LocationMapPreview latitude={selectedDoctor.location.latitude} longitude={selectedDoctor.location.longitude} /></View> : <View style={styles.mapPin}>
             <MapPin size={28} color={colors.onPrimary} />
           </View>}
@@ -251,7 +254,7 @@ export function NewVisitScreen({ currentUser, onBack, onContinue, offline = fals
             <LocateFixed size={22} color="transparent" />
           </View>
         </View>}
-      </View>
+      </ScrollView>
     </View>
   );
 }
@@ -312,7 +315,7 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   body: {
-    flex: 1,
+    flexGrow: 1,
     flexDirection: 'row',
   },
   bodyStacked: {
@@ -320,12 +323,15 @@ const styles = StyleSheet.create({
   },
   formPanel: {
     flex: 1,
+    minHeight: 0,
+    minWidth: 0,
     borderRightWidth: 1,
     borderRightColor: colors.border,
   },
   formPanelContent: {
     flexGrow: 1,
     padding: spacing.xl,
+    paddingBottom: 80,
     justifyContent: 'space-between',
     gap: spacing.lg,
   },
