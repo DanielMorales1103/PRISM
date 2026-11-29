@@ -73,7 +73,18 @@ export interface ClientBase {
   assignedUserId?: string;
   location?: GeoLocation;
   active: boolean;
+  isCustomer: boolean;
+  purchases: ClientPurchase[];
   deletedAt?: string;
+}
+
+export interface ClientPurchase {
+  productId?: string;
+  productName: string;
+  line?: string;
+  quantity: number;
+  purchasedAt: string;
+  visitId?: string;
 }
 
 export interface Doctor extends ClientBase {
