@@ -6,8 +6,71 @@ import { DoctorModel } from '../models/doctor.model.js';
 import { InstitutionModel } from '../models/institution.model.js';
 import { PharmacyModel } from '../models/pharmacy.model.js';
 import { UserModel } from '../models/user.model.js';
+import { ClientRequestModel } from '../models/client-request.model.js';
+import { notifyRoles } from '../services/notifications.js';
 
 export const clientRouter = Router();
+
+clientRouter.get('/requests', requireAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    if (!['visitador', 'admin', 'jefe'].includes(req.auth!.role)) { res.sendStatus(403); return; }
+    const query = req.auth!.role === 'visitador' ? { requestedBy: req.auth!.sub } : { status: 'pending' };
+    const items = await ClientRequestModel.find(query).sort({ createdAt: -1 }).limit(100).lean();
+    res.json(items.map((item) => ({ id: item._id.toString(), type: item.type, data: item.data, status: item.status, requestedBy: item.requestedBy.toString() })));
+  } catch (error) { next(error); }
+});
+
+clientRouter.post('/requests', requireAuth, requireRoles('visitador'), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const type = String(req.body?.type);
+    const model: any = type === 'doctor' ? DoctorModel : type === 'pharmacy' ? PharmacyModel : type === 'institution' ? InstitutionModel : null;
+    if (!model) { res.status(400).json({ message: 'Tipo inválido.' }); return; }
+    const input = req.body?.data ?? {};
+    const name = normalizeText(input.name);
+    const address = normalizeText(input.address);
+    if (!name || !address) { res.status(400).json({ message: 'Nombre y dirección son requeridos.' }); return; }
+    const fields = ['category', 'collegiateNumber', 'specialty', 'subSpecialty', 'hospitalOrClinic', 'nit', 'ownerName', 'purchaseManager', 'clinicPhone', 'phone', 'mobilePhone', 'emailOrSocial', 'secretaryName', 'birthDate', 'secretaryBirthDate', 'ownerBirthDate'];
+    const data: Record<string, unknown> = { name, fullName: name, address, assignedUserId: req.auth!.sub, active: true, isCustomer: false, purchases: [], schedule: { visitDays: Array.isArray(input.visitDays) ? input.visitDays.map(normalizeText).filter(Boolean) : [], visitHours: normalizeText(input.visitHours) } };
+    for (const key of fields) if (normalizeText(input[key])) data[key] = normalizeText(input[key]);
+    data.category ??= 'C';
+    const draft = new model(data); await draft.validate();
+    const request = await ClientRequestModel.create({ type, requestedBy: req.auth!.sub, data: draft.toObject() });
+    await notifyRoles(['admin', 'jefe'], 'client-request', request.id, 'Registro pendiente de aprobación', `${name} requiere revisión en Médicos.`).catch((error) => console.warn('Client request notification failed', error));
+    res.status(201).json({ id: request.id });
+  } catch (error) { next(error); }
+});
+
+clientRouter.patch('/requests/:id/review', requireAuth, requireRoles('admin', 'jefe'), async (req: AuthenticatedRequest, res, next) => {
+  if (!Types.ObjectId.isValid(req.params.id) || !['approved', 'rejected'].includes(req.body?.decision)) { res.status(400).json({ message: 'Revisión inválida.' }); return; }
+  const session = await DoctorModel.db.startSession();
+  try {
+    await session.withTransaction(async () => {
+      const request = await ClientRequestModel.findOne({ _id: req.params.id, status: 'pending' }).session(session);
+      if (!request) throw new Error('Esta solicitud ya fue revisada.');
+      if (req.body.decision === 'approved') {
+        const nextType = req.body.data?.type ?? request.type;
+        if (!['doctor', 'pharmacy', 'institution'].includes(nextType)) throw new Error('Tipo de registro inválido.');
+        request.type = nextType;
+        const model: any = request.type === 'doctor' ? DoctorModel : request.type === 'pharmacy' ? PharmacyModel : InstitutionModel;
+        if (req.body.data && typeof req.body.data === 'object') {
+          const data = { ...request.data };
+          const allowed = ['name', 'fullName', 'address', 'category', 'collegiateNumber', 'specialty', 'subSpecialty', 'hospitalOrClinic', 'nit', 'ownerName', 'purchaseManager', 'clinicPhone', 'phone', 'mobilePhone', 'emailOrSocial', 'secretaryName', 'birthDate', 'secretaryBirthDate', 'ownerBirthDate'];
+          for (const key of allowed) if (key in req.body.data) data[key] = normalizeText(req.body.data[key]) || undefined;
+          data.name = normalizeText(req.body.data.name); data.fullName = data.name;
+          if (!data.name || !normalizeText(data.address)) throw new Error('Nombre y dirección son requeridos.');
+          const schedule = req.body.data.schedule;
+          if (schedule && typeof schedule === 'object') data.schedule = { visitDays: Array.isArray(schedule.visitDays) ? schedule.visitDays.map(normalizeText).filter(Boolean) : [], visitHours: normalizeText(schedule.visitHours) };
+          request.data = data;
+        }
+        const [client] = await model.create([{ ...request.data, _id: new Types.ObjectId(), assignedUserId: request.requestedBy, active: true, isCustomer: false, purchases: [] }], { session });
+        request.clientId = client._id;
+      }
+      request.status = req.body.decision; request.reviewedBy = new Types.ObjectId(req.auth!.sub); request.reviewedAt = new Date();
+      await request.save({ session });
+    });
+    res.json({ ok: true });
+  } catch (error) { next(error); } finally { await session.endSession(); }
+});
 
 clientRouter.patch('/institutions/:id/assignment', requireAuth, requireRoles('admin', 'jefe', 'supervisor'), async (req, res, next) => {
   try {

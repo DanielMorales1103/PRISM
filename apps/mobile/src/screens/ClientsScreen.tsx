@@ -81,6 +81,32 @@ const typeLabels: Record<CreateType, string> = {
 
 export function ClientsScreen({ currentUser }: ClientsScreenProps) {
   const canEdit = canManageClients(currentUser.role);
+  const [directoryWidth, setDirectoryWidth] = useState(1280);
+  const [requests, setRequests] = useState<Awaited<ReturnType<typeof api.getClientRequests>>>([]);
+  const [reviewing, setReviewing] = useState('');
+  const [requestDetail, setRequestDetail] = useState<Awaited<ReturnType<typeof api.getClientRequests>>[number] | null>(null);
+  const [requestEditing, setRequestEditing] = useState(false);
+  const [requestData, setRequestData] = useState<Record<string, unknown>>({});
+  const [requestRefresh, setRequestRefresh] = useState(0);
+  useEffect(() => {
+    if (!canEdit && currentUser.role !== 'visitador') return;
+    let live = true;
+    void loadToken().then((token) => token ? api.getClientRequests(token) : []).then((items) => { if (live) setRequests(items); }).catch(() => {});
+    return () => { live = false; };
+  }, [canEdit, currentUser.role, requestRefresh]);
+  const reviewRequest = async (id: string, decision: 'approved' | 'rejected') => {
+    if (reviewing) return;
+    setReviewing(id);
+    try {
+      const token = await loadToken(); if (!token) throw new Error('Sesión no disponible.');
+      await api.reviewClientRequest(token, id, decision, decision === 'approved' ? requestData : undefined);
+      setRequestDetail(null);
+      setRequests((items) => items.filter((item) => item.id !== id));
+      setInstitutions((items) => [...items]);
+      setConfirmation(decision === 'approved' ? 'Registro aprobado y asignado al visitador solicitante.' : 'Solicitud rechazada.');
+    } catch (error) { setConfirmation(error instanceof Error ? error.message : 'No se pudo revisar.'); }
+    finally { setReviewing(''); }
+  };
   const canAssign = canAssignClients(currentUser.role);
   const [tab, setTab] = useState<ClientTab>('doctors');
   const [createType, setCreateType] = useState<CreateType>('doctor');
@@ -347,6 +373,12 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
         return;
       }
 
+      if (currentUser.role === 'visitador') {
+        await api.requestClient(token, createType, { ...form, name, address, visitDays: getVisitDays(form.visitDays) });
+        setForm(emptyForm); setRequestRefresh((value) => value + 1);
+        setConfirmation('Solicitud enviada a admin/jefe. El registro estará disponible después de su aprobación.');
+        return;
+      }
       if (createType === 'doctor') {
         const doctor = await api.createDoctor(token, {
           fullName: name,
@@ -523,7 +555,26 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
         <SummaryCard label="Instituciones activas" value={String(activeInstitutions)} icon={<MapPin size={24} color={colors.primary} />} />
       </View>
 
-      {canEdit && (
+      {requests.length > 0 ? <View style={styles.createCard}><Text style={styles.cardTitle}>{canEdit ? 'Registros pendientes de aprobación' : 'Mis solicitudes de registro'}</Text>{requests.map((request) => <View key={request.id} style={styles.requestSummary}><Text style={styles.requestName}>{String(request.data.fullName ?? request.data.name ?? '')}</Text><Pressable onPress={() => { setRequestDetail(request); setRequestEditing(false); setRequestData({ ...request.data, type: request.type, name: request.data.fullName ?? request.data.name }); }} style={styles.requestView}><Text style={styles.secondaryButtonText}>Ver</Text></Pressable></View>)}</View> : null}
+      <Modal visible={Boolean(requestDetail)} transparent animationType="fade" onRequestClose={() => { if (!reviewing) setRequestDetail(null); }}>
+        <View style={styles.modalOverlay}><View style={[styles.modalCard, styles.editModalCard]}>
+          <Text style={styles.modalTitle}>Solicitud de registro</Text>
+          <Text style={styles.subhead}>{requestDetail?.type === 'doctor' ? 'Médico' : requestDetail?.type === 'pharmacy' ? 'Farmacia' : 'Institución'} · {requestDetail?.status === 'pending' ? 'Pendiente' : requestDetail?.status === 'approved' ? 'Aprobado' : 'Rechazado'} · {getAssignedName(requestDetail?.requestedBy, usersById)}</Text>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.editForm}>
+          <View style={{ width: '100%', gap: spacing.md, paddingBottom: spacing.lg }}>
+          {requestEditing ? <View style={styles.requestTypeCategory}><View style={styles.requestTypeSelector}>{(['doctor', 'pharmacy', 'institution'] as CreateType[]).map((type) => <Pressable key={type} onPress={() => setRequestData((data) => ({ ...data, type, category: data.category === 'cadena' && type === 'doctor' ? 'C' : data.category ?? 'C' }))} style={[styles.segmentOption, (requestData.type ?? requestDetail?.type) === type && styles.segmentActive]}><Text style={styles.segmentText}>{typeLabels[type]}</Text></Pressable>)}</View><CategorySelector type={(requestData.type ?? requestDetail?.type ?? 'doctor') as CreateType} value={(requestData.category ?? 'C') as ClientFormState['category']} onChange={(category) => setRequestData((data) => ({ ...data, category }))} /></View> : <Text style={styles.subhead}>Categoría: {String(requestData.category ?? 'C')}</Text>}
+          </View>
+          {([['name','Nombre'],['address','Dirección'],...((requestData.type ?? requestDetail?.type) === 'doctor' ? [['collegiateNumber','Colegiado'],['specialty','Especialidad'],['subSpecialty','Subespecialidad'],['hospitalOrClinic','Hospital / centro'],['clinicPhone','Teléfono clínica'],['secretaryName','Nombre secretaria'],['birthDate','Fecha de nacimiento'],['secretaryBirthDate','Cumpleaños secretaria']] : [['nit','NIT'],['ownerName','Propietario'],['purchaseManager','Encargado de compras'],['phone','Teléfono'],['ownerBirthDate','Cumpleaños propietario']]),['mobilePhone','Celular'],['emailOrSocial','Correo / red social']] as Array<[string,string]>).map(([key,label]) => <View key={key} style={styles.fieldGroup}><Text style={styles.label}>{label}</Text>{requestEditing ? <TextInput value={String(requestData[key] ?? '').slice(0, key.includes('Date') ? 10 : undefined)} onChangeText={(value) => setRequestData((data) => ({ ...data, [key]: value }))} style={styles.input} placeholder={key.includes('Date') ? 'AAAA-MM-DD' : ''} /> : <Text style={styles.subhead}>{String(requestData[key] ?? '') || 'Sin registrar'}</Text>}</View>)}
+          {(['visitDays','visitHours'] as const).map((key) => { const schedule = (requestData.schedule ?? {}) as { visitDays?: string[]; visitHours?: string }; const value = key === 'visitDays' ? (schedule.visitDays ?? []).join(', ') : schedule.visitHours ?? ''; return <View key={key} style={styles.fieldGroup}><Text style={styles.label}>{key === 'visitDays' ? 'Días de visita' : 'Horario de visita'}</Text>{requestEditing ? <TextInput style={styles.input} value={value} onChangeText={(text) => setRequestData((data) => ({ ...data, schedule: { ...schedule, [key]: key === 'visitDays' ? text.split(',').map((day) => day.trim()) : text } }))} /> : <Text style={styles.subhead}>{value || 'Sin registrar'}</Text>}</View>; })}
+          </ScrollView>
+          <View style={styles.modalActions}>
+            <Pressable disabled={Boolean(reviewing)} onPress={() => setRequestDetail(null)} style={styles.requestView}><Text style={styles.secondaryButtonText}>Cerrar</Text></Pressable>
+            {canEdit && requestDetail?.status === 'pending' ? <><Pressable disabled={Boolean(reviewing)} onPress={() => setRequestEditing((value) => !value)} style={styles.requestView}><Text style={styles.secondaryButtonText}>{requestEditing ? 'Ver datos' : 'Editar'}</Text></Pressable><Pressable disabled={Boolean(reviewing)} onPress={() => void reviewRequest(requestDetail.id, 'rejected')} style={styles.requestView}><Text style={styles.secondaryButtonText}>Rechazar</Text></Pressable><Pressable disabled={Boolean(reviewing)} onPress={() => void reviewRequest(requestDetail.id, 'approved')} style={styles.primaryButton}><Text style={styles.primaryButtonText}>{reviewing ? 'Guardando...' : 'Aceptar registro'}</Text></Pressable></> : null}
+          </View>
+        </View></View>
+      </Modal>
+
+      {(canEdit || currentUser.role === 'visitador') && (
         <View style={styles.createCard}>
           <View style={styles.createHeader}>
             <View>
@@ -800,7 +851,7 @@ export function ClientsScreen({ currentUser }: ClientsScreenProps) {
         />
 
         <>
-            <ScrollView horizontal><View style={{ width: 1280 }}><View style={styles.tableHeader}>
+            <ScrollView horizontal onLayout={(event) => setDirectoryWidth(event.nativeEvent.layout.width)}><View style={{ width: Math.max(1280, directoryWidth) }}><View style={styles.tableHeader}>
               <Text style={[styles.tableHeadText, styles.nameColumn]}>Nombre</Text>
               <Text style={styles.tableHeadText}>Categoria</Text>
               <Text style={styles.tableHeadText}>Visitador</Text>
@@ -1087,6 +1138,11 @@ function getAssignedName(assignedUserId: string | undefined, usersById: Map<stri
 }
 
 const styles = StyleSheet.create({
+  requestTypeCategory: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: spacing.lg },
+  requestTypeSelector: { flexDirection: 'row', alignSelf: 'flex-start', flexWrap: 'wrap', backgroundColor: '#EBECEF', borderRadius: 8, padding: 4, maxWidth: '100%' },
+  requestSummary: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderTopWidth: 1, borderColor: colors.border, paddingVertical: spacing.md },
+  requestName: { flex: 1, minWidth: 0, color: colors.text, fontWeight: '900', fontSize: 16 },
+  requestView: { minHeight: 42, paddingHorizontal: spacing.md, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 8 },
   content: {
     padding: spacing.xl,
     gap: spacing.xl,
@@ -1406,6 +1462,8 @@ const styles = StyleSheet.create({
   },
   segment: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    maxWidth: '100%',
     borderRadius: radius.lg,
     backgroundColor: '#ECEDEF',
     padding: 4,
@@ -1437,18 +1495,25 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   fieldGroup: {
-    flex: 1,
-    minWidth: 230,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 230,
+    minWidth: 0,
+    maxWidth: '100%',
   },
   fieldWide: {
-    minWidth: 460,
+    flexBasis: 460,
+    minWidth: 0,
+    maxWidth: '100%',
   },
   nameCategoryGroup: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.md,
   },
   nameCategoryName: {
     flex: 1,
+    minWidth: 140,
   },
   label: {
     color: colors.text,
@@ -1476,6 +1541,7 @@ const styles = StyleSheet.create({
   },
   categoryGroup: {
     width: 190,
+    maxWidth: '100%',
   },
   categoryRow: {
     flexDirection: 'row',
@@ -1577,10 +1643,12 @@ const styles = StyleSheet.create({
   },
   nameColumn: {
     width: 320,
+    flexGrow: 1,
     flexShrink: 0,
   },
   addressColumn: {
     width: 260,
+    flexGrow: 1,
     flexShrink: 0,
   },
   clientRow: {
@@ -1739,6 +1807,8 @@ const styles = StyleSheet.create({
   editModalCard: {
     maxWidth: 760,
     maxHeight: '88%',
+    minHeight: 0,
+    padding: spacing.md,
     alignItems: 'stretch',
   },
   editForm: {
@@ -1798,6 +1868,7 @@ const styles = StyleSheet.create({
   modalActions: {
     alignSelf: 'stretch',
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.md,
   },
   modalActionButton: {

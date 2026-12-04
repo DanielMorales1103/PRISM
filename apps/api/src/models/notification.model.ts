@@ -2,7 +2,7 @@ import { Schema, model } from 'mongoose';
 
 const NotificationSchema = new Schema({
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-  kind: { type: String, enum: ['return', 'training', 'exam', 'marketing'], required: true },
+  kind: { type: String, enum: ['return', 'training', 'exam', 'marketing', 'client-request'], required: true },
   sourceId: { type: String, required: true },
   title: { type: String, required: true },
   body: { type: String, required: true },

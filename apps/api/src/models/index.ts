@@ -1,4 +1,5 @@
 import { CycleModel } from './cycle.model.js';
+import { ClientRequestModel } from './client-request.model.js';
 import { DoctorModel } from './doctor.model.js';
 import { EvaluationResultModel } from './evaluation-result.model.js';
 import { ExamAttemptModel } from './exam-attempt.model.js';
@@ -21,6 +22,7 @@ import { VisitPlanModel } from './visit-plan.model.js';
 import { VisitModel } from './visit.model.js';
 
 export const models = [
+  ClientRequestModel,
   UserModel,
   ProductModel,
   SampleInventoryModel,

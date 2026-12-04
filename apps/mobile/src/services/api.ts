@@ -24,7 +24,7 @@ function checkUnauthorized(response: Response, token?: string) {
 
 export interface AppNotification {
   id: string;
-  kind: 'return' | 'training' | 'exam' | 'marketing';
+  kind: 'return' | 'training' | 'exam' | 'marketing' | 'client-request';
   title: string;
   body: string;
   createdAt: string;
@@ -491,6 +491,9 @@ export const api = {
   updateCycle: (token: string, id: string, startsAt: string, durationWeeks: number) => patchJson<{ cycles: Cycle[] }>(`/api/cycles/${id}`, { startsAt, durationWeeks }, token),
   deleteCycle: (token: string, id: string) => deleteJson<{ deletedId: string }>(`/api/cycles/${id}`, token),
   getClients: () => getJson<ClientResponse>('/api/clients'),
+  getClientRequests: (token: string) => getAuthorizedJson<Array<{ id: string; type: string; status: string; requestedBy: string; data: Record<string, unknown> }>>('/api/clients/requests', token),
+  requestClient: (token: string, type: string, data: unknown) => postJson<{ id: string }>('/api/clients/requests', { type, data }, token),
+  reviewClientRequest: (token: string, id: string, decision: 'approved' | 'rejected', data?: unknown) => patchJson<{ ok: boolean }>(`/api/clients/requests/${id}/review`, { decision, data }, token),
   getClientStats: (token: string) => getAuthorizedJson<Record<'doctors' | 'pharmacies' | 'institutions', { active: number; free: number }>>('/api/clients/stats', token),
   getClientDirectory: (token: string, params: { type: string; page: number; search: string; product: string; status: string; free: boolean }) =>
     getAuthorizedJson<{ items: Array<Doctor | Pharmacy | Institution>; total: number; page: number; limit: number }>(`/api/clients/directory?${Object.entries(params).map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`).join('&')}`, token),
